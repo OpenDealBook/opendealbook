@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 
+import { NextIntlClientProvider } from 'next-intl';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,9 +11,11 @@ vi.mock('@odb/seller-rooms/questions/actions.ts', () => ({
   forwardSellerAnswer: server.forward,
 }));
 vi.mock('next/navigation', () => ({
+  useParams: () => ({ account: 'acme', id: 'deal-1' }),
   useRouter: () => ({ refresh: server.refresh }),
 }));
 
+import messages from '../../../../messages/en.json';
 import { SellerRoomQuestions } from './seller-room-questions';
 
 const routed = {
@@ -33,6 +36,7 @@ const routed = {
   files: [
     { documentId: 'doc-1', name: 'customers.xlsx', side: 'seller' as const },
   ],
+  check: null,
 };
 
 const direct = { ...routed, id: 'q-2', title: 'Lease?', fromLenderAsk: false };
@@ -54,7 +58,11 @@ beforeEach(async () => {
   document.body.append(container);
   root = createRoot(container);
   await act(async () => {
-    root.render(<SellerRoomQuestions questions={[routed, direct]} />);
+    root.render(
+      <NextIntlClientProvider locale={'en'} messages={messages}>
+        <SellerRoomQuestions questions={[routed, direct]} />
+      </NextIntlClientProvider>,
+    );
   });
 });
 

@@ -4,12 +4,16 @@ import { useState, useTransition } from 'react';
 
 import { useRouter } from 'next/navigation';
 
+import { useTranslations } from 'next-intl';
+
 import { itemAnchor } from '@odb/notifications/relay';
 import { forwardSellerAnswer } from '@odb/seller-rooms/questions/actions.ts';
 import type { TeamQuestion } from '@odb/seller-rooms/questions/queries.ts';
 import { Button } from '@odb/ui/button';
 import { Label } from '@odb/ui/label';
 import { Textarea } from '@odb/ui/textarea';
+
+import { SellerAnswerCheckPanel } from './seller-answer-check';
 
 const STATUS = {
   open: 'Waiting for the seller',
@@ -18,12 +22,18 @@ const STATUS = {
   withdrawn: 'Withdrawn',
 } satisfies Record<TeamQuestion['status'], string>;
 
+const FLAGGED = ['contradicted', 'unsupported', 'no_evidence'] as const;
+
 function ForwardToLender({ question }: { question: TeamQuestion }) {
+  const t = useTranslations('sellerAnswerCheck');
   const router = useRouter();
   const sellerFiles = question.files.filter((file) => file.side === 'seller');
   const lastAnswer = question.messages.findLast(
     (message) => message.side === 'seller',
   );
+  const check =
+    question.check?.message_id === lastAnswer?.id ? question.check : null;
+  const flagged = FLAGGED.find((overall) => overall === check?.overall);
   const [body, setBody] = useState(lastAnswer?.body ?? '');
   const [chosen, setChosen] = useState<ReadonlySet<string>>(
     new Set(sellerFiles.map((file) => file.documentId)),
@@ -64,6 +74,12 @@ function ForwardToLender({ question }: { question: TeamQuestion }) {
         value={body}
         onChange={(event) => setBody(event.target.value)}
       />
+      {flagged ? (
+        <p data-forward-warning className={'text-destructive text-sm'}>
+          {t(`forwardWarning.${flagged}`)}
+          {check!.stale ? ` ${t('forwardStale')}` : null}
+        </p>
+      ) : null}
       {sellerFiles.map((file) => (
         <label
           key={file.documentId}
@@ -129,6 +145,7 @@ export function SellerRoomQuestions({
               <li key={file.documentId}>{file.name}</li>
             ))}
           </ul>
+          <SellerAnswerCheckPanel question={question} />
           {question.fromLenderAsk && question.status === 'answered' ? (
             <ForwardToLender question={question} />
           ) : null}

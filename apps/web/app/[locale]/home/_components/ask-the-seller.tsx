@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useId, useState, useTransition } from 'react';
 
 import { useRouter } from 'next/navigation';
 
@@ -15,13 +15,21 @@ import { Textarea } from '@odb/ui/textarea';
 
 type Outcome = { tone: 'done' | 'problem'; text: string } | null;
 
-export function AskTheSeller(
-  target: { lenderAskId: string } | { dealId: string },
-) {
+export function AskTheSeller({
+  initial,
+  onSent,
+  onCancel,
+  ...target
+}: ({ lenderAskId: string } | { dealId: string }) & {
+  initial?: { title: string; body: string };
+  onSent?: () => void;
+  onCancel?: () => void;
+}) {
   const router = useRouter();
-  const [isOpen, setIsOpen] = useState(false);
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
+  const id = useId();
+  const [isOpen, setIsOpen] = useState(initial !== undefined);
+  const [title, setTitle] = useState(initial?.title ?? '');
+  const [body, setBody] = useState(initial?.body ?? '');
   const [outcome, setOutcome] = useState<Outcome>(null);
   const [isSending, startSending] = useTransition();
 
@@ -40,6 +48,7 @@ export function AskTheSeller(
         setTitle('');
         setBody('');
         setOutcome({ tone: 'done', text: 'Asked in the seller room' });
+        onSent?.();
         router.refresh();
       } else {
         setOutcome({ tone: 'problem', text: result.refusal });
@@ -67,15 +76,15 @@ export function AskTheSeller(
           Write it in your own words. The seller never sees which lender asked.
         </p>
       ) : null}
-      <Label htmlFor={'seller-question-title'}>Question for the seller</Label>
+      <Label htmlFor={`${id}-title`}>Question for the seller</Label>
       <Input
-        id={'seller-question-title'}
+        id={`${id}-title`}
         value={title}
         onChange={(event) => setTitle(event.target.value)}
       />
-      <Label htmlFor={'seller-question-body'}>Details</Label>
+      <Label htmlFor={`${id}-body`}>Details</Label>
       <Textarea
-        id={'seller-question-body'}
+        id={`${id}-body`}
         value={body}
         onChange={(event) => setBody(event.target.value)}
       />
@@ -87,6 +96,11 @@ export function AskTheSeller(
         >
           Send to the seller room
         </Button>
+        {onCancel ? (
+          <Button type={'button'} variant={'ghost'} onClick={onCancel}>
+            Cancel
+          </Button>
+        ) : null}
         {outcome ? (
           <span
             role={outcome.tone === 'problem' ? 'alert' : 'status'}

@@ -1,6 +1,8 @@
+import type { CounselAnswerCheck as Check } from '@odb/seller-rooms/questions/queries.ts';
 import type { Enums } from '@odb/supabase';
 
 import { counselFilePath } from '../data-room/file-path';
+import { CounselAnswerCheck } from './counsel-answer-check';
 
 export interface CounselSellerQuestion {
   id: string;
@@ -9,6 +11,7 @@ export interface CounselSellerQuestion {
   status: Enums<'seller_room_question_status'>;
   messages: { side: Enums<'seller_side'>; body: string }[];
   files: { documentId: string; name: string }[];
+  check?: Check;
 }
 
 const STATUS_LABEL: Record<CounselSellerQuestion['status'], string> = {
@@ -70,6 +73,9 @@ export function SellerQuestions({
               </li>
             ))}
           </ul>
+          {question.check ? (
+            <CounselAnswerCheck dealId={dealId} check={question.check} />
+          ) : null}
         </article>
       ))}
     </section>

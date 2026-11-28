@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import type { Database, Enums } from '@odb/supabase';
+import type { Database, Enums, Tables } from '@odb/supabase';
 
 type Client = SupabaseClient<Database>;
 
@@ -27,8 +27,69 @@ export interface RoomQuestion {
   files: QuestionFile[];
 }
 
+type CheckRow = Pick<
+  Tables<'seller_answer_check'>,
+  | 'id'
+  | 'question_id'
+  | 'message_id'
+  | 'status'
+  | 'overall'
+  | 'findings'
+  | 'follow_up'
+  | 'failure_reason'
+  | 'created_at'
+  | 'follow_up_sent_at'
+> & { stale: boolean };
+
+export type SellerAnswerCheck = CheckRow & {
+  readable: Record<string, number>;
+};
+
+const RUNNING_LIMIT_MS = 10 * 60_000;
+
+export function checkAsOf<
+  C extends Pick<CheckRow, 'status' | 'failure_reason' | 'created_at'>,
+>(check: C, now: number): C {
+  return check.status === 'running' &&
+    now - Date.parse(check.created_at) > RUNNING_LIMIT_MS
+    ? { ...check, status: 'failed', failure_reason: 'interrupted' }
+    : check;
+}
+
+export type CounselAnswerCheck = Pick<
+  CheckRow,
+  'status' | 'overall' | 'findings' | 'failure_reason' | 'stale'
+>;
+
+export async function loadCounselAnswerChecks(
+  client: Client,
+  dealId: string,
+): Promise<Record<string, CounselAnswerCheck>> {
+  const { data: checks } = await client
+    .rpc('buyer_counsel_seller_answer_checks', { deal_id: dealId })
+    .throwOnError();
+  const now = Date.now();
+  const newest: Record<string, CounselAnswerCheck> = {};
+
+  for (const check of checks) {
+    if (!(check.question_id in newest)) {
+      const shown = checkAsOf(check, now);
+      newest[check.question_id] = {
+        status: shown.status,
+        overall: shown.overall,
+        findings: shown.findings,
+        failure_reason: shown.failure_reason,
+        stale: shown.stale,
+      };
+    }
+  }
+
+  return newest;
+}
+
 export interface TeamQuestion extends RoomQuestion {
   fromLenderAsk: boolean;
+  check: SellerAnswerCheck | null;
 }
 
 const QUESTION_COLUMNS =
@@ -146,8 +207,47 @@ export async function loadTeamQuestions(
 
   const routed = new Set(routes.map((route) => route.question_id));
 
-  return questions.map((question) => ({
-    ...question,
-    fromLenderAsk: routed.has(question.id),
-  }));
+  const { data: newest } = await client
+    .from('seller_room_question')
+    .select(
+      'seller_answer_check(id, question_id, message_id, status, overall, findings, follow_up, failure_reason, created_at, follow_up_sent_at, stale:seller_answer_check_is_stale)',
+    )
+    .eq('room_id', roomId)
+    .order('created_at', {
+      referencedTable: 'seller_answer_check',
+      ascending: false,
+    })
+    .limit(1, { referencedTable: 'seller_answer_check' })
+    .overrideTypes<{ seller_answer_check: CheckRow[] }[], { merge: false }>()
+    .throwOnError();
+  const checks = newest.flatMap((question) => question.seller_answer_check);
+
+  const cited = new Set(
+    checks.flatMap((check) =>
+      (check.findings as { citations: { documentId: string }[] }[]).flatMap(
+        (finding) => finding.citations.map((citation) => citation.documentId),
+      ),
+    ),
+  );
+  const { data: versions } =
+    cited.size > 0
+      ? await client
+          .from('dr_document')
+          .select('id, version')
+          .in('id', [...cited])
+          .throwOnError()
+      : { data: [] };
+  const readable = Object.fromEntries(
+    versions.map((document) => [document.id, document.version]),
+  );
+
+  return questions.map((question) => {
+    const latest = checks.find((check) => check.question_id === question.id);
+
+    return {
+      ...question,
+      fromLenderAsk: routed.has(question.id),
+      check: latest ? { ...checkAsOf(latest, Date.now()), readable } : null,
+    };
+  });
 }

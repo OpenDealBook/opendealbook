@@ -244,5 +244,61 @@
     "upload": {
       "chooseFolder": "Choose a folder"
     }
+  },
+  "sellerAnswerCheck": {
+    "check": "Check against data room",
+    "recheck": "Re-check",
+    "checking": "Checking against the data room",
+    "stale": "The answer, its files or the data room changed after this check.",
+    "overall": {
+      "consistent": "Consistent",
+      "contradicted": "Contradicted",
+      "unsupported": "Unsupported",
+      "no_evidence": "No evidence",
+      "no_claims": "Nothing to check"
+    },
+    "verdict": {
+      "supported": "Supported",
+      "contradicted": "Contradicted",
+      "unsupported": "Unsupported"
+    },
+    "notEvidence": "Read, not evidence",
+    "followUp": "Suggested follow-up to the seller",
+    "failure": {
+      "too_long": "The check ran too long and stopped. Try again.",
+      "no_submit": "The check ended without a result. Try again.",
+      "failed": "The check failed. Try again.",
+      "interrupted": "The check was interrupted. Try again.",
+      "credits_ran_out": "Not enough AI credits left this month."
+    },
+    "forwardWarning": {
+      "contradicted": "The data room check found this answer contradicts the documents. You can still send it.",
+      "unsupported": "The data room check could not confirm this answer from the documents. You can still send it.",
+      "no_evidence": "The data room check found no evidence for this answer. You can still send it."
+    },
+    "errors": {
+      "unauthenticated": "Your session ended. Sign in again.",
+      "invalid_request": "Something went wrong checking this answer. Try again.",
+      "unknown_locale": "Something went wrong checking this answer. Try again.",
+      "message_not_found": "This answer no longer exists.",
+      "not_deal_team": "Only the deal team can check seller answers.",
+      "team_read_only": "This team is read-only until billing is updated.",
+      "not_latest_answer": "The seller has written again. The latest answer is shown.",
+      "empty_answer": "This answer has no text to check.",
+      "attachments_processing": "An attached file is still being processed. Check again in a few minutes.",
+      "connect_ai_provider": "Connect an AI provider first.",
+      "already_running": "A check of this answer is already running.",
+      "save_failed": "The check finished but was not saved. Try again.",
+      "stream_failed": "Something went wrong checking this answer. Try again.",
+      "connection_lost": "Lost connection. Try again.",
+      "unknown": "Something went wrong checking this answer. Try again."
+    },
+    "askSeller": "Ask the seller about this",
+    "forwardStale": "This check is out of date.",
+    "counsel": {
+      "running": "A check is in progress.",
+      "unfinished": "This check didn't finish."
+    },
+    "followUpSent": "Follow-up sent to the seller"
   }
 }

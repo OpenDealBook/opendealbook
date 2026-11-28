@@ -82,6 +82,7 @@ import {
 import {
   loadQuestionAskers,
   loadRoomQuestions,
+  loadCounselAnswerChecks,
   loadTeamQuestions,
 } from './queries';
 
@@ -1029,6 +1030,227 @@ describe('reading the questions', () => {
         ],
       }),
     );
+  });
+
+  it('shows the team the latest check of each answer, and whether it is stale', async () => {
+    const asked = await askSeller({ dealId, title: 'Churn?', body: '' });
+    const questionId = asked.ok ? asked.value : '';
+    world.signedInClient = seller.client;
+    await answerSellerQuestion({
+      questionId,
+      body: 'Churn is under 5%',
+      documentIds: [],
+    });
+    const { data: answer } = await admin
+      .from('seller_room_question_message')
+      .select('id')
+      .eq('question_id', questionId)
+      .single()
+      .throwOnError();
+    const finding = {
+      claim: 'Churn is under 5%',
+      verdict: 'contradicted',
+      citations: [
+        {
+          documentId: sellerFile,
+          documentName: 'customers.xlsx',
+          version: 1,
+          fromOcr: false,
+          sheet: 'Churn',
+          cellRange: 'B2',
+        },
+      ],
+    };
+
+    for (const overall of ['consistent', 'contradicted'] as const) {
+      const { data: checkId } = await owner.client
+        .rpc('start_seller_answer_check', { p_message_id: answer.id })
+        .throwOnError();
+      await admin
+        .from('seller_answer_check')
+        .update({
+          status: 'checked',
+          overall,
+          findings: [finding],
+          follow_up: 'Can you share the churn report?',
+          finished_at: new Date().toISOString(),
+        })
+        .eq('id', checkId)
+        .throwOnError();
+    }
+
+    world.signedInClient = owner.client;
+    const other = await askSeller({ dealId, title: 'Backlog?', body: '' });
+    const otherId = other.ok ? other.value : '';
+    world.signedInClient = seller.client;
+    await answerSellerQuestion({
+      questionId: otherId,
+      body: 'Backlog is six months',
+      documentIds: [],
+    });
+    const { data: otherAnswer } = await admin
+      .from('seller_room_question_message')
+      .select('id')
+      .eq('question_id', otherId)
+      .single()
+      .throwOnError();
+    for (const overall of ['no_evidence', 'unsupported'] as const) {
+      const { data: checkId } = await owner.client
+        .rpc('start_seller_answer_check', { p_message_id: otherAnswer.id })
+        .throwOnError();
+      await admin
+        .from('seller_answer_check')
+        .update({
+          status: 'checked',
+          overall,
+          findings: [],
+          finished_at: new Date().toISOString(),
+        })
+        .eq('id', checkId)
+        .throwOnError();
+    }
+
+    expect(
+      (await loadTeamQuestions(owner.client, dealId)).find(
+        (candidate) => candidate.id === otherId,
+      )!.check,
+    ).toMatchObject({ message_id: otherAnswer.id, overall: 'unsupported' });
+
+    const checkOf = async () =>
+      (await loadTeamQuestions(owner.client, dealId)).find(
+        (candidate) => candidate.id === questionId,
+      )!.check;
+
+    expect(await checkOf()).toEqual({
+      id: expect.any(String),
+      question_id: questionId,
+      message_id: answer.id,
+      status: 'checked',
+      overall: 'contradicted',
+      findings: [finding],
+      follow_up: 'Can you share the churn report?',
+      failure_reason: null,
+      created_at: expect.any(String),
+      stale: false,
+      readable: { [sellerFile]: 1 },
+      follow_up_sent_at: null,
+    });
+
+    const newest = await checkOf();
+    await owner.client
+      .rpc('mark_seller_answer_check_follow_up_sent', {
+        p_check_id: newest!.id,
+      })
+      .throwOnError();
+
+    expect((await checkOf())?.follow_up_sent_at).toEqual(expect.any(String));
+
+    world.signedInClient = seller.client;
+    await answerSellerQuestion({
+      questionId,
+      body: 'Actually it is 7%',
+      documentIds: [],
+    });
+
+    expect((await checkOf())?.stale).toBe(true);
+  });
+
+  it('shows a check left running past 10 minutes as interrupted', async () => {
+    const asked = await askSeller({ dealId, title: 'Payroll?', body: '' });
+    const questionId = asked.ok ? asked.value : '';
+    world.signedInClient = seller.client;
+    await answerSellerQuestion({
+      questionId,
+      body: 'Payroll runs biweekly',
+      documentIds: [],
+    });
+    const { data: answer } = await admin
+      .from('seller_room_question_message')
+      .select('id')
+      .eq('question_id', questionId)
+      .single()
+      .throwOnError();
+    await owner.client
+      .rpc('start_seller_answer_check', { p_message_id: answer.id })
+      .throwOnError();
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    try {
+      expect(
+        (await loadTeamQuestions(owner.client, dealId)).find(
+          (candidate) => candidate.id === questionId,
+        )!.check,
+      ).toMatchObject({ status: 'failed', failure_reason: 'interrupted' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows buyer counsel the newest check of each answer, results only', async () => {
+    const counsel = await provisionPerson();
+    await admin
+      .from('deal_counsel')
+      .insert({
+        account_id: teamId,
+        deal_id: dealId,
+        side: 'buyer',
+        user_id: counsel.userId,
+        email: counsel.email,
+        name: 'Bea Buyerlaw',
+      })
+      .throwOnError();
+    const asked = await askSeller({ dealId, title: 'Margins?', body: '' });
+    const questionId = asked.ok ? asked.value : '';
+    world.signedInClient = seller.client;
+    await answerSellerQuestion({
+      questionId,
+      body: 'Margins are 20%',
+      documentIds: [],
+    });
+    const { data: answer } = await admin
+      .from('seller_room_question_message')
+      .select('id')
+      .eq('question_id', questionId)
+      .single()
+      .throwOnError();
+    for (const overall of ['consistent', 'unsupported'] as const) {
+      const { data: checkId } = await owner.client
+        .rpc('start_seller_answer_check', { p_message_id: answer.id })
+        .throwOnError();
+      await admin
+        .from('seller_answer_check')
+        .update({
+          status: 'checked',
+          overall,
+          findings: [],
+          follow_up: 'Can you share the margin bridge?',
+          finished_at: new Date().toISOString(),
+        })
+        .eq('id', checkId)
+        .throwOnError();
+    }
+
+    expect(
+      (await loadCounselAnswerChecks(counsel.client, dealId))[questionId],
+    ).toEqual({
+      status: 'checked',
+      overall: 'unsupported',
+      findings: [],
+      failure_reason: null,
+      stale: false,
+    });
+  });
+
+  it('shows no check on a question nobody has checked', async () => {
+    const asked = await askSeller({ dealId, title: 'Leases?', body: '' });
+    const questionId = asked.ok ? asked.value : '';
+
+    expect(
+      (await loadTeamQuestions(owner.client, dealId)).find(
+        (candidate) => candidate.id === questionId,
+      )!.check,
+    ).toBeNull();
   });
 
   it('shows the team which questions came from a lender, and the seller nothing of it', async () => {

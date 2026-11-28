@@ -23,9 +23,12 @@ import { AskTheSeller } from './ask-the-seller';
 let container: HTMLDivElement;
 let root: Root;
 
-function type(id: string, value: string) {
+function type(label: string, value: string) {
+  const target = [...container.querySelectorAll('label')].find(
+    (candidate) => candidate.textContent === label,
+  )!.htmlFor;
   const field = container.querySelector<HTMLInputElement | HTMLTextAreaElement>(
-    `#${id}`,
+    `[id="${target}"]`,
   )!;
   const setter = Object.getOwnPropertyDescriptor(
     Object.getPrototypeOf(field),
@@ -51,8 +54,8 @@ async function render(target: { lenderAskId: string } | { dealId: string }) {
   await act(async () => {
     button('Ask the seller').click();
   });
-  type('seller-question-title', 'Customer list?');
-  type('seller-question-body', 'Top ten customers');
+  type('Question for the seller', 'Customer list?');
+  type('Details', 'Top ten customers');
 }
 
 beforeEach(() => {
