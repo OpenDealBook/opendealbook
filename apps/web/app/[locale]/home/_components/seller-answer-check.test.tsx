@@ -11,6 +11,7 @@ import type {
 } from '@odb/seller-rooms/questions/queries.ts';
 
 import messages from '../../../../messages/en.json';
+import { sse, streamed } from '../_lib/sse-test-stream';
 import { SellerRoomQuestions } from './seller-room-questions';
 
 const server = vi.hoisted(() => ({
@@ -122,43 +123,6 @@ function button(label: string) {
   );
 }
 
-function sse(event: string, data: unknown) {
-  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-}
-
-function streamed() {
-  let controller!: ReadableStreamDefaultController<Uint8Array>;
-  const body = new ReadableStream<Uint8Array>({
-    start(started) {
-      controller = started;
-    },
-  });
-
-  return {
-    response: new Response(body, {
-      headers: { 'content-type': 'text/event-stream' },
-    }),
-    async send(text: string) {
-      await act(async () => {
-        controller.enqueue(new TextEncoder().encode(text));
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      });
-    },
-    async close() {
-      await act(async () => {
-        controller.close();
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      });
-    },
-    async fail(error: Error) {
-      await act(async () => {
-        controller.error(error);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      });
-    },
-  };
-}
-
 function rerender(questions: TeamQuestion[]) {
   render(questions);
 }
@@ -265,7 +229,6 @@ describe('checking a seller answer against the data room', () => {
     await stream.send(
       sse('done', { ...done, credits_used: 1, finished_at: '' }),
     );
-    await stream.close();
 
     expect(container.textContent).not.toContain(
       'Checking against the data room',
@@ -294,7 +257,6 @@ describe('checking a seller answer against the data room', () => {
     const stream = streamed();
     await startCheck(stream.response);
     await stream.send(sse('error', { error: 'lost', code: 'save_failed' }));
-    await stream.close();
 
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(
       'The check finished but was not saved. Try again.',
@@ -391,8 +353,7 @@ describe('a bug while checking', () => {
     render([question()]);
     const stream = streamed();
     await startCheck(stream.response);
-    await stream.send('this is not an event\n\n');
-    await stream.close();
+    await stream.send('event: done\ndata: this is not json\n\n');
 
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(
       'Something went wrong checking this answer. Try again.',
@@ -412,7 +373,6 @@ describe('the result after a check finishes', () => {
     const stream = streamed();
     await startCheck(stream.response);
     await stream.send(sse('done', doneEvent()));
-    await stream.close();
 
     const [first] = [...container.querySelectorAll('li[data-claim]')];
     expect(first!.textContent).toBe('ContradictedChurn is under 5%');
@@ -440,7 +400,6 @@ describe('the result after a check finishes', () => {
       button('Re-check')!.click();
     });
     await stream.send(sse('done', doneEvent({ overall: 'unsupported' })));
-    await stream.close();
 
     expect(container.querySelector('[data-overall]')?.textContent).toBe(
       'Unsupported',
@@ -473,7 +432,6 @@ describe('the result after a check finishes', () => {
           }),
         ),
       );
-      await stream.close();
 
       expect(container.textContent).toContain(text);
       expect(button('Check against data room')).toBeDefined();

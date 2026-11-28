@@ -532,7 +532,6 @@ describe('TeamAiPage', () => {
     expect(conversation()).toEqual([
       expect.stringContaining('Yes, with consent.'),
     ]);
-    await stream.close();
   });
 
   it('moves the URL to a new question on the deal when the open thread is deleted', async () => {

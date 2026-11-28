@@ -16,6 +16,11 @@ import { Badge } from '@odb/ui/badge';
 import { Button } from '@odb/ui/button';
 import { Spinner } from '@odb/ui/spinner';
 
+import {
+  ConnectionLost,
+  asConnectionLost,
+  sseEvents,
+} from '../_lib/sse-events';
 import { AnswerCitations, Citation } from './ai-citation';
 import { AskTheSeller } from './ask-the-seller';
 
@@ -50,34 +55,6 @@ const VERDICT_VARIANT: Record<Finding['verdict'], Variant> = {
   contradicted: 'destructive',
   unsupported: 'outline',
 };
-
-class ConnectionLost extends Error {}
-
-function dropped(failure: unknown): never {
-  throw failure instanceof TypeError ? new ConnectionLost() : failure;
-}
-
-async function* checkEvents(
-  body: ReadableStream<Uint8Array>,
-): AsyncGenerator<CheckEvent> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffered = '';
-  for (;;) {
-    const { value, done } = await reader.read().catch(dropped);
-    if (done) {
-      return;
-    }
-    buffered += decoder.decode(value, { stream: true });
-    const blocks = buffered.split('\n\n');
-    buffered = blocks.pop()!;
-    for (const block of blocks) {
-      const event = /^event: (.*)$/m.exec(block)![1];
-      const [, data] = /^data: (.*)$/m.exec(block)!;
-      yield { event, data: JSON.parse(data!) } as CheckEvent;
-    }
-  }
-}
 
 function TeamCitations({
   finding,
@@ -250,14 +227,14 @@ export function SellerAnswerCheckPanel({
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ messageId, locale }),
       signal,
-    }).catch(dropped);
+    }).catch(asConnectionLost);
     if (!response.ok) {
       return response.json().then(
         (refusal: { code: string }) => refusal.code,
         () => 'unknown',
       );
     }
-    for await (const { event, data } of checkEvents(response.body!)) {
+    for await (const { event, data } of sseEvents<CheckEvent>(response.body!)) {
       if (event === 'done') {
         setLocal({
           ...data,

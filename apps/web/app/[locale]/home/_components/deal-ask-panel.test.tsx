@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import messages from '../../../../messages/en.json';
+import { sse, streamed } from '../_lib/sse-test-stream';
 import {
   type AskedQuestion,
   DealAskPanel,
@@ -99,38 +100,6 @@ function type(value: string) {
     setter.call(field, value);
     field.dispatchEvent(new Event('input', { bubbles: true }));
   });
-}
-
-function sse(event: string, data: unknown) {
-  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-}
-
-function streamed() {
-  let controller!: ReadableStreamDefaultController<Uint8Array>;
-  const body = new ReadableStream<Uint8Array>({
-    start(started) {
-      controller = started;
-    },
-  });
-  const encoder = new TextEncoder();
-
-  return {
-    response: new Response(body, {
-      headers: { 'content-type': 'text/event-stream' },
-    }),
-    async send(text: string) {
-      await act(async () => {
-        controller.enqueue(encoder.encode(text));
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      });
-    },
-    async close() {
-      await act(async () => {
-        controller.close();
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      });
-    },
-  };
 }
 
 function finished(overrides: Partial<FinishedQuestion> = {}): FinishedQuestion {
@@ -468,7 +437,6 @@ describe('DealAskPanel', () => {
     await stream.send(
       sse('done', finished({ id: 'q-3', thread_id: 'thread-3' })),
     );
-    await stream.close();
     await act(async () => {
       const margins = [...container.querySelectorAll('[data-question]')].find(
         (question) => question.textContent?.includes('And margins?'),
@@ -639,7 +607,6 @@ describe('DealAskPanel', () => {
     expect(container.textContent).toContain('Working on the answer');
 
     await stream.send(done.slice(20));
-    await stream.close();
 
     expect(JSON.parse(fetch.mock.calls[0]![1].body as string)).toMatchObject({
       threadId: 'thread-1',
@@ -675,7 +642,6 @@ describe('DealAskPanel', () => {
         }),
       ),
     );
-    await stream.close();
 
     expect(
       [...container.querySelectorAll('figure')].map((card) => card.textContent),
@@ -703,7 +669,6 @@ describe('DealAskPanel', () => {
     expect(container.textContent).not.toContain('Follow-up in one?');
 
     await stream.send(sse('done', finished({ question: 'Follow-up in one?' })));
-    await stream.close();
     expect(container.textContent).toContain('Thread zero?');
     expect(container.textContent).not.toContain('Margins are 20%');
 
@@ -730,7 +695,6 @@ describe('DealAskPanel', () => {
     await stream.send(
       sse('error', { error: 'Stored text may change', code: 'save_failed' }),
     );
-    await stream.close();
 
     expect(alert()).toBe(
       'The answer was lost before it could be saved. Check the history shortly.',
@@ -804,13 +768,92 @@ describe('DealAskPanel', () => {
     },
   );
 
-  it('refetches the history when the stream ends without a done event', async () => {
+  it('says the connection was lost and refetches the history when the stream ends without a done event', async () => {
     render();
     const stream = streamed();
     await ask('What was revenue?', stream.response);
 
     await stream.close();
 
+    expect(alert()).toBe('Connection lost; check history shortly');
     expect(navigation.refresh).toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'the stream ends without a done event',
+      (stream: ReturnType<typeof streamed>) => stream.close(),
+    ],
+    [
+      'the connection drops mid-answer',
+      (stream: ReturnType<typeof streamed>) =>
+        stream.fail(new TypeError('network error')),
+    ],
+  ])('puts the question back to resend when %s', async (_, ending) => {
+    render();
+    const stream = streamed();
+    await ask('What was revenue?', stream.response);
+    await stream.send(sse('progress', { kind: 'working' }));
+    expect(textarea().value).toBe('');
+
+    await ending(stream);
+
+    expect(textarea().value).toBe('What was revenue?');
+    expect(button('Ask')!.disabled).toBe(false);
+  });
+
+  it('says the connection was lost when the stream breaks mid-answer', async () => {
+    render();
+    const stream = streamed();
+    await ask('What was revenue?', stream.response);
+
+    await stream.send(sse('progress', { kind: 'working' }));
+    await stream.fail(new TypeError('network error'));
+
+    expect(alert()).toBe('Connection lost; check history shortly');
+    expect(navigation.refresh).toHaveBeenCalled();
+  });
+
+  it('keeps text typed while the answer streamed when the connection drops', async () => {
+    render();
+    const stream = streamed();
+    await ask('What was revenue?', stream.response);
+    await stream.send(sse('progress', { kind: 'working' }));
+    type('And margins?');
+
+    await stream.fail(new TypeError('network error'));
+
+    expect(alert()).toBe('Connection lost; check history shortly');
+    expect(textarea().value).toBe('And margins?');
+  });
+
+  it('logs a stream it cannot read and gives the generic message', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render();
+    const stream = streamed();
+    await ask('What was revenue?', stream.response);
+
+    await stream.send('event: done\ndata: this is not json\n\n');
+
+    expect(alert()).toBe(
+      'Something went wrong asking that question. Try again.',
+    );
+    expect(logged).toHaveBeenCalled();
+    expect(navigation.refresh).toHaveBeenCalled();
+    logged.mockRestore();
+  });
+
+  it('stops the request and does not refresh once the panel is gone', async () => {
+    render();
+    const stream = streamed();
+    const fetch = await ask('What was revenue?', stream.response);
+    const signal = (fetch.mock.calls[0]![1] as RequestInit).signal!;
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    await stream.close();
+
+    expect(signal.aborted).toBe(true);
+    expect(navigation.refresh).not.toHaveBeenCalled();
   });
 });

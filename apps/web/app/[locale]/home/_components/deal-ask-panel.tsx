@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -35,6 +35,11 @@ import type {
 } from '../../../api/ai/deal-question/codes';
 import type { Progress } from '../../../api/ai/deal-question/progress';
 import { deleteDealAiQuestion } from '../[account]/deals/[id]/ask/actions';
+import {
+  asConnectionLost,
+  ConnectionLost,
+  sseEvents,
+} from '../_lib/sse-events';
 import { AiAnswer, AnswerSources } from './ai-citation';
 import { PromoteToFaqDialog } from './promote-to-faq-dialog';
 
@@ -85,31 +90,6 @@ const ERRORS: Record<DealQuestionErrorCode, string> = {
   save_failed: 'errors.notSaved',
   stream_failed: 'errors.unknown',
 };
-
-async function* questionEvents(
-  body: ReadableStream<Uint8Array>,
-): AsyncGenerator<QuestionEvent> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffered = '';
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) {
-      return;
-    }
-    buffered += decoder.decode(value, { stream: true });
-    const blocks = buffered.split('\n\n');
-    buffered = blocks.pop()!;
-    for (const block of blocks) {
-      const event = /^event: (.*)$/m.exec(block)?.[1];
-      if (event === undefined) {
-        continue;
-      }
-      const [, data] = /^data: (.*)$/m.exec(block)!;
-      yield { event, data: JSON.parse(data!) } as QuestionEvent;
-    }
-  }
-}
 
 function asShown(question: AskedQuestion, now: number): AskedQuestion {
   return question.status === 'running' &&
@@ -196,6 +176,7 @@ export function DealAskPanel({
     progress: Progress | null;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const inFlight = useRef<AbortController | null>(null);
   const full = thread.length >= THREAD_MAX_QUESTIONS;
   const tooLong = draft.length > QUESTION_MAX_LENGTH;
   const notice = readOnly
@@ -205,6 +186,8 @@ export function DealAskPanel({
       : tooLong
         ? t('tooLong')
         : null;
+
+  useEffect(() => () => inFlight.current?.abort(), []);
 
   function refusal(code: string): string {
     return t(
@@ -230,6 +213,8 @@ export function DealAskPanel({
 
   async function ask(question: string) {
     const from = chosen;
+    const controller = new AbortController();
+    inFlight.current = controller;
     setError(null);
     setAsking({ threadId, question, progress: null });
     try {
@@ -242,15 +227,23 @@ export function DealAskPanel({
           ...(threadId ? { threadId } : {}),
           locale,
         }),
-      });
+        signal: controller.signal,
+      }).catch(asConnectionLost);
       if (!response.ok) {
-        setError(refusal(((await response.json()) as { code: string }).code));
+        const refused = (await response.json().catch(() => {
+          throw new ConnectionLost();
+        })) as { code: string };
+        setError(refusal(refused.code));
       } else {
         setDraft('');
-        for await (const { event, data } of questionEvents(response.body!)) {
+        let answered = false;
+        for await (const { event, data } of sseEvents<QuestionEvent>(
+          response.body!,
+        )) {
           if (event === 'progress') {
             setAsking({ threadId, question, progress: data });
           } else if (event === 'done') {
+            answered = true;
             setFinished((local) => [
               ...local,
               {
@@ -266,12 +259,28 @@ export function DealAskPanel({
               choose(data.thread_id);
             }
           } else {
+            answered = true;
             setError(refusal(data.code));
           }
         }
+        if (!answered) {
+          throw new ConnectionLost();
+        }
       }
-    } catch {
-      setError(t('connectionLost'));
+    } catch (failure) {
+      if (controller.signal.aborted) {
+        return;
+      }
+      if (failure instanceof ConnectionLost) {
+        setError(t('connectionLost'));
+        setDraft((typed) => typed || question);
+      } else {
+        console.error(failure);
+        setError(t('errors.unknown'));
+      }
+    }
+    if (controller.signal.aborted) {
+      return;
     }
     setAsking(null);
     router.refresh();
