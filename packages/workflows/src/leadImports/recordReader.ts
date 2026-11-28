@@ -39,8 +39,11 @@ export class RecordReader {
 
   usDate(field: string): string | null {
     return this.parsed(field, (value) => {
-      const match = /^(\d{2})\/(\d{2})\/(\d{4})(?: .*)?$/.exec(value);
-      return match && `${match[3]}-${match[1]}-${match[2]}`;
+      const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?: .*)?$/.exec(value);
+      return (
+        match &&
+        `${match[3]}-${match[1]!.padStart(2, '0')}-${match[2]!.padStart(2, '0')}`
+      );
     });
   }
 

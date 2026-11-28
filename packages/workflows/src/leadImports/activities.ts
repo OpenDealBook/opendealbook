@@ -34,7 +34,9 @@ async function withLastModified(file: LeadFileRef): Promise<LeadFile> {
 async function withRegistryAsOf(
   file: LeadFileRef & { kind: 'state_registry' },
 ): Promise<LeadFile> {
-  const { published } = registryAdapter(file.dataset);
+  const { published, noLastModified } = registryAdapter(file.dataset);
+  if (noLastModified)
+    return { ...file, asOf: asOfFromLastModified(null, new Date()) };
   if (!published) return withLastModified(file);
   return {
     ...file,

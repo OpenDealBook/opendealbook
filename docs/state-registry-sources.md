@@ -8,17 +8,17 @@ Research dated 2026-11-01.
 
 | Access | Count | Jurisdictions |
 | --- | --- | --- |
-| Free bulk file or open data API | 12 | AK, CO, CT, DC, FL, IA, IL, NY, OR, PA, TX (proxy), VT |
-| Free but limited | 4 | CA (API key, per entity), OH (monthly deltas only), HI (2022 snapshot), MN (non-commercial only) |
-| Paid bulk or paid API only | 24 | AR, AZ, GA, IN, KS, KY, LA, MD, ME, MT, NC, ND, NE, NJ, NV, RI, SC, SD, TN, UT, VA, WI, WV, WY |
+| Free bulk file or open data API | 10 | AK, CO, CT, DC, FL, IA, NY, OR, PA, TX (proxy) |
+| Free but limited | 5 | CA (API key, per entity), OH (monthly deltas only), HI (2022 snapshot), MN (non-commercial only), VT (login; file not checked) |
+| Paid bulk or paid API only | 25 | AR, AZ, GA, IL, IN, KS, KY, LA, MD, ME, MT, NC, ND, NE, NJ, NV, RI, SC, SD, TN, UT, VA, WI, WV, WY |
 | Web search only | 11 | AL, DE, ID, MA, MI, MO, MS, NH, NM, OK, WA |
 
-- Free sources with any officer data: CT (full), AK (Officials file), FL (up to 6), IL
-  (partial), PA (free-text parties), NY (CEO only), VT (inferred).
-- Already imported: NY, CO, PA, CT, TX, IA, DC, OR. That covers 8 of the 12 free bulk
-  sources; the missing four are Florida, Illinois, Alaska and Vermont.
-- Of the 15 largest states, only FL, NY, PA, TX (proxy) and IL (unconfirmed) have free bulk
-  files. CA, GA, NC, NJ, VA and AZ sell them. MI, MA, WA and DE have no bulk product at all.
+- Free sources with any officer data: CT (full), AK (Officials file), FL (up to 6), PA
+  (free-text parties), NY (CEO only), VT (inferred).
+- Already imported: NY, CO, PA, CT, TX, IA, DC, OR, AK. That covers 9 of the 10 free bulk
+  sources; Florida is planned next. Vermont waits on a manual check of its login download.
+- Of the 15 largest states, only FL, NY, PA and TX (proxy) have free bulk files. CA, GA, NC,
+  NJ, VA, AZ and IL sell them. MI, MA, WA and DE have no bulk product at all.
 - New York is imported from its "All Filings" table set (21M filings, 7.2M entities, all
   statuses), so dissolved and inactive entities are kept with their status.
 
@@ -35,6 +35,9 @@ Research dated 2026-11-01.
 | Pennsylvania | The single street address is stored as principal. |
 | New York | The All Filings set replaces the active-only table. The principal executive office (address type 4) is principal; mailing is empty; the service of process address is unused. Statuses are stored as published; Suspended and Discontinued do not count as inactive. When one filing records several statuses, the most restrictive wins, in the order Inactive, Discontinued, Suspended, Active, ignoring case. The 1900-01-01 placeholder filing date is never the formation date. All CEOs and agents named on the latest filing are kept; several agents are stored joined by "; ". The switch cleared agents, principal addresses and CEOs left by the active-only table. |
 | Oregon | People rows are stored with the title Authorized Representative. The mislabeled new-business feed (`esjy-u4fc`) is removed and its rows deleted. Unknown row types are ignored. |
+| Alaska | Three files keyed by entity number: Corporations, Officials and Agents. The entity physical address is principal and the entity mailing address is mailing. Rows whose `CORPTYPE` is Business Name Registration, in any letter case, are skipped; officials and agents of those rows count as unmatched. `ASSUMEDNAME` is stored as an alias. Officials are stored with their title as published. The registered agent comes from the Agents file, where VACANT or RESIGNED means no agent; the Corporations `REGISTEREDAGENT` column is not read. `STATUS` is stored as published. Only address line 1 is read. The files send no Last-Modified header, so discovery dates them today without a request and every weekly run reimports them in full with one GET per file. The project owner accepted public record as the license on 2026-11-28. |
+| Illinois | Skipped. The list costs $180/year, and 14 Ill. Adm. Code 150.230 appears to bar free bulk corporate data (I: inferred, the rule was not read directly). |
+| Vermont | Skipped until someone checks the bizfilings login download by hand. |
 | Kansas, Kentucky, Minnesota | Excluded (commercial use is barred or needs a paid tier). |
 | California | Parked; its API is for government use only. |
 | Louisiana | Per-entity API lookup considered later, not bulk import. |
@@ -51,7 +54,7 @@ third-party docs or memory. Cost is the cheapest route to the full data set.
 | TX | Free open data (proxy) | [Comptroller franchise tax 9cir-efmm](https://data.texas.gov/resource/9cir-efmm.json) | About daily | Free; SOS bulk via SOSDirect is paid | No (per entity only, from Public Information Reports) | Yes | V |
 | FL | Free bulk (SFTP) | [Sunbiz data downloads](https://dos.fl.gov/sunbiz/other-services/data-downloads/); [layout](https://dos.sunbiz.org/data-definitions/cor.html) | Quarterly full, daily deltas | Free; public SFTP credentials published | Up to 6, with title and address | No | V layout; I access |
 | NY | Free open data | All Filings [63wc-4exh](https://data.ny.gov/resource/63wc-4exh.json), [3gg2-jgnp](https://data.ny.gov/resource/3gg2-jgnp.json), [2tms-hftb](https://data.ny.gov/resource/2tms-hftb.json) | About weekly | Free | Chairman or CEO only; no LLC managers | Yes, all statuses (CEO, agent) | V |
-| IL | Free bulk (likely) | [ilsos.gov data](https://www.ilsos.gov/data/bus_serv_home.html) | Daily (reported) | Free (reported) | Partial: corp president and secretary; LLC managers | No (licenses only) | I |
+| IL | Paid list | [ilsos.gov data](https://www.ilsos.gov/data/bus_serv_home.html) | Daily (reported) | $180/year; see Decisions | Partial: corp president and secretary; LLC managers | No (skipped; licenses only) | I |
 | GA | Paid bulk | [georgia.gov bulk data](https://georgia.gov/bulk-corporations-data) | Monthly FTP | $1,000 one-time, or $100 setup plus $500/month | Likely (CEO, CFO, secretary) | No | V price; I fields |
 | PA | Free open data | [data.pa.gov xvd7-5r2c](https://data.pa.gov/resource/xvd7-5r2c.json) | Monthly | Free (public domain) | Partial: free-text party titles | Yes | V |
 | OH | Free deltas only | [Download Business Report](https://www.ohiosos.gov/businesses/business-reports/download-business-report/) | Monthly | Free | No (not collected) | No | I |
@@ -62,7 +65,7 @@ third-party docs or memory. Cost is the cheapest route to the full data set.
 | WA | Search only | [ccfs.sos.wa.gov](https://ccfs.sos.wa.gov) CSV export per query | Live | Free | On portal (governors) | No (licenses only) | V |
 | AZ | Paid one-off | [ACC fee schedule](https://www.azcc.gov/docs/default-source/corps-files/fee-schedules/fee-schedule-corporations6def4cc74b1a47129d16c2b1c3851bda.pdf) | Manual, non-recurring | $1,000 full extraction; $75 partial | Yes, on portal | No | V fees; I fields |
 | MA | Search only | [corp.sec.state.ma.us](https://corp.sec.state.ma.us/corpweb); [Corporations Book](https://www.mass.gov/info-details/the-corporations-book) | Live; Corporations Book annual | Free | On site only | No | I |
-| AK | Free bulk | [CBPL database download](https://www.commerce.alaska.gov/cbp/main/) | Daily (reported) | Free | Yes (Officials file; lags up to 2 years) | No | I |
+| AK | Free bulk | [CBPL database download](https://www.commerce.alaska.gov/cbp/main/) Corporations, Officials and Agents CSVs | Daily (reported); no Last-Modified header | Free | Yes (Officials file; lags up to 2 years) | Yes (entities, officials, agents) | V |
 | AL | Search only | [arc-sos.state.al.us](https://arc-sos.state.al.us) | Live | No bulk product | On detail pages | No | V |
 | AR | Paid bulk | [Arkansas corp bulk data](https://portal.arkansas.gov/service/ar-corp-bulk-data-download/) | Unknown | Per record, $10 minimum | Unknown | No | V service; I price |
 | CO | Free open data | [data.colorado.gov 4ykn-tg5h](https://data.colorado.gov/resource/4ykn-tg5h.json) | Daily | Free (public domain) | No (not collected) | Yes | V |
@@ -94,7 +97,7 @@ third-party docs or memory. Cost is the cheapest route to the full data set.
 | SD | Paid bulk | [sdsos.gov database downloads](https://sdsos.gov/Business-Services/database-downloads.aspx) | Weekly or monthly | $1,500 full; $250/week or $750/month updates | Unknown | No | V |
 | TN | Paid bulk | [sos.tn.gov entity database](https://sos.tn.gov/products/business-services/download-business-entity-database) | Weekly full | $1,000 full; $50 per delta | Unknown | No | I |
 | UT | Paid list | [secure.utah.gov data request](https://secure.utah.gov/datarequest/) | Weekly (reported) | $0.01/record for subscribers | Yes (officers, principals, partners) | No | V |
-| VT | Free bulk (login) | [bizfilings.vermont.gov](https://bizfilings.vermont.gov) bulk database download | Weekly | Free today; SOS asked to charge (H.472) | Likely | No | V free and weekly; I file |
+| VT | Free (login; file not checked) | [bizfilings.vermont.gov](https://bizfilings.vermont.gov) bulk database download | Weekly | Free today; SOS asked to charge (H.472) | Likely | No | I |
 | WV | Paid bulk | [apps.wv.gov bulk data](https://apps.wv.gov/SOS/BulkData/) | Monthly; daily new | $12,000 one-time; $1,750/month | Unknown | No | V |
 | WI | Paid bulk | [dfi.wi.gov corp data services](https://dfi.wi.gov/Pages/BusinessServices/BusinessEntities/CorpDataServices.aspx) | On request; new entities monthly | Full price unstated | No (not kept) | No | V |
 | WY | Paid bulk | [WY database download form](https://sos.wyo.gov/Forms/Business/General/WYSOS-BusinessDatabaseDownload.pdf) | Monthly | $10,200/year or $850/month | Partial (parties) | No | V |
@@ -147,10 +150,10 @@ third-party docs or memory. Cost is the cheapest route to the full data set.
 | 2 | Oregon: Authorized Representative title, remove the new-business feed and delete its rows | Done in e678c5d |
 | 3 | Officer residence addresses | No change needed; they were never stored |
 | 4 | New York All Filings: add inactive and dissolved entities via a multi-table join | Done |
-| 5 | Florida: fixed-width parser and SFTP fetch, both new to the pipeline | Waits on manual browser check |
-| 6 | Illinois: fixed-width corporation and LLC files | Waits on manual browser check |
-| 7 | Alaska: CSV with an Officials file; fits the existing detail-adapter pattern | Waits on manual browser check |
-| 8 | Vermont: weekly file behind a free login; may become paid | Waits on manual browser check |
+| 5 | Florida: SFTP fetch and fixed-width parser for the quarterly full file, both new to the pipeline | Planned next |
+| 6 | Illinois: fixed-width corporation and LLC files | Skipped; paid list (see Decisions) |
+| 7 | Alaska: Corporations CSV with Officials and Agents detail files | Done |
+| 8 | Vermont: weekly file behind a free login; may become paid | Skipped until someone checks the login download by hand |
 | Later | Louisiana per-entity API lookup during diligence | Not started |
 | Deferred | California, Ohio delta accumulation, Hawaii snapshot, search-only states, all paid feeds | Out of scope under the free-only decision |
 
@@ -165,9 +168,16 @@ third-party docs or memory. Cost is the cheapest route to the full data set.
 - **Scraping.** Alabama's robots.txt disallows everything. Delaware, Arizona and Vermont use
   CAPTCHAs. Illinois' search reportedly forbids bulk copying. Treat every search-only state as
   not scrapable.
+- **Alaska CAPTCHA wall.** The download endpoints answer with `X-DataDome: protected` and set a
+  `datadome` cookie. On 2026-11-28, three requests with Node's default user agent, one per
+  file, each got HTTP 200 and CSV. An earlier research session hit a DataDome CAPTCHA after
+  repeated requests; how many was not recorded. The weekly run sends one GET per file and no
+  HEAD.
 - **Personal data.** Officer names are personal data. Residence addresses are never stored.
-- **Unstated licenses.** TX, NY, OR, FL and the CT detail tables have no license field. Public
-  record status is likely but not explicit. CC BY 4.0 (IA, DC) requires attribution.
+- **Unstated licenses.** TX, NY, OR, FL, AK and the CT detail tables have no license field.
+  Public record status is likely but not explicit. For AK, the project owner accepted public
+  record as the license on 2026-11-28.
+  CC BY 4.0 (IA, DC) requires attribution.
 - **Fee volatility.** Several prices come from 2016 to 2021 documents (SC, WY, LA). Vermont has
   asked for authority to charge.
 
@@ -176,12 +186,12 @@ third-party docs or memory. Cost is the cheapest route to the full data set.
 - [ ] Florida: on the Sunbiz data downloads page, confirm the published SFTP host and
       credentials, the quarterly and daily file names, and any terms of use text; check the
       files match the `cor.html` layout.
-- [ ] Illinois: on the ilsos.gov data page, confirm the corporation and LLC files download
-      without an account, their update frequency and layouts, and whether the file terms carry
-      the search page's ban on bulk copying.
-- [ ] Alaska: on the CBPL database download page, confirm the Corporations, Officials and
-      Agents CSVs download freely, list their columns (status, formation date, type,
-      addresses), and note the update frequency and any terms.
+- [x] Illinois: skipped as a paid list; see Decisions.
+- [x] Alaska: the Corporations, Officials and Agents CSVs download as `text/csv` with no
+      login. Corporations has `ENTITYNUMBER`, `LEGALNAME`, `STATUS`, `AKFORMEDDATE` (M/D/YYYY),
+      `CORPTYPE`, `REGISTEREDAGENT` and entity mailing and physical address columns. Officials
+      and Agents share `ParentEntityNumber`, `OfficialLastOrEntityName`, `OfficialFirstName`
+      and `OfficialTitle`. The responses carry no Last-Modified header.
 - [ ] Vermont: with a free bizfilings login, confirm the bulk database download exists and is
       still free, its format and fields, whether it includes officers, its weekly cadence, and
       its terms.
@@ -196,6 +206,7 @@ and are marked I in the table.
   (`n9v6-gdp6`, `63wc-4exh`, `3gg2-jgnp`, `2tms-hftb`, `k4vb-judh`), data.pa.gov
   (`xvd7-5r2c`), data.colorado.gov (`4ykn-tg5h`), data.ct.gov (`n7gp-d28j`, `ka36-64k6`,
   `qh2m-n44y`), data.oregon.gov (`tckn-sxa6`, `esjy-u4fc`), data.honolulu.gov (`9k54-ztb8`).
+- Alaska CBPL `DbDownload` endpoints for Corporations, Officials and Agents.
 - [data.iowa.gov dataset 554](https://data.iowa.gov/catalog/dataset/554) and the
   idh-be.iowa.gov metadata endpoint.
 - DC corporate registration item and the DC GIS business licensing feature service.
@@ -237,6 +248,6 @@ and are marked I in the table.
   (2025).
 - Third-party documentation and registers, used for field lists only and given lower trust.
 - Blocked or failed (inferred only): dos.fl.gov data downloads, ilsos.gov, ohiosos.gov,
-  mass.gov, Virginia SCC purchase page, apps.sos.wa.gov, commerce.alaska.gov, maine.gov,
+  mass.gov, Virginia SCC purchase page, apps.sos.wa.gov, maine.gov,
   sosmt.gov HTML, sos.nh.gov, sos.tn.gov, nvsos.gov, INBiz, corp.sos.ms.gov,
   sos-special.ark.org, sos.ok.gov.

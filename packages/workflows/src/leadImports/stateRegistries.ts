@@ -41,6 +41,7 @@ interface CommonAdapter {
   state: string;
   url: string;
   zipped?: boolean;
+  noLastModified?: true;
   published?: { url: string; date: (metadata: unknown) => string };
   skip?: RowMatch;
   registeredAgent?: {
@@ -315,6 +316,11 @@ const OREGON_SKIP: RowMatch = {
   is: ['ASSUMED BUSINESS NAME'],
 };
 
+const alaskaDownload = (file: string) =>
+  `https://www.commerce.alaska.gov/cbp/main/DbDownload/${file}Download`;
+const ALASKA_PARENT = 'ParentEntityNumber';
+const ALASKA_NAME_COLUMNS = ['OfficialFirstName', 'OfficialLastOrEntityName'];
+
 const REGISTRY_ADAPTERS: RegistryAdapter[] = [
   {
     dataset: 'NY',
@@ -562,6 +568,55 @@ const REGISTRY_ADAPTERS: RegistryAdapter[] = [
       },
     ],
   },
+  {
+    dataset: 'AK',
+    state: 'AK',
+    url: alaskaDownload('Corporations'),
+    noLastModified: true,
+    skip: { field: 'CORPTYPE', is: ['Business Name Registration'] },
+    entityNumber: 'ENTITYNUMBER',
+    sourceId: 'ENTITYNUMBER',
+    name: 'LEGALNAME',
+    alias: 'ASSUMEDNAME',
+    status: statusField('STATUS'),
+    formationDate: { field: 'AKFORMEDDATE', format: 'mdy' },
+    entityType: { field: 'CORPTYPE' },
+    principalAddress: addressColumns({
+      line1: 'ENTITYPHYSADDRESS1',
+      city: 'ENTITYPHYSCITY',
+      state: 'ENTITYPHYSSTATEPROVINCE',
+      zip: 'ENTITYPHYSZIP',
+    }),
+    mailingAddress: addressColumns({
+      line1: 'ENTITYMAILINGADDRESS1',
+      city: 'ENTITYMAILINGCITY',
+      state: 'ENTITYMAILINGSTATEPROVINCE',
+      zip: 'ENTITYMAILINGZIP',
+    }),
+    officers: [],
+  },
+  {
+    dataset: 'AK officials',
+    state: 'AK',
+    url: alaskaDownload('Officials'),
+    noLastModified: true,
+    attach: ALASKA_PARENT,
+    officers: [
+      { name: ALASKA_NAME_COLUMNS, title: { field: 'OfficialTitle' } },
+    ],
+  },
+  {
+    dataset: 'AK agents',
+    state: 'AK',
+    url: alaskaDownload('Agents'),
+    noLastModified: true,
+    attach: ALASKA_PARENT,
+    registeredAgent: {
+      name: ALASKA_NAME_COLUMNS,
+      vacant: ['VACANT', 'RESIGNED'],
+    },
+    officers: [],
+  },
 ];
 
 function joined(reader: RecordReader, names: string[]): string | null {
@@ -577,7 +632,12 @@ function matches(reader: RecordReader, match: RowMatch | undefined): boolean {
 }
 
 function skipped(reader: RecordReader, adapter: RegistryAdapter): boolean {
-  return adapter.skip !== undefined && matches(reader, adapter.skip);
+  const skip = adapter.skip;
+  const value = skip && reader.text(skip.field)?.toUpperCase();
+  return (
+    skip !== undefined &&
+    skip.is.some((listed) => listed.toUpperCase() === value)
+  );
 }
 
 function formationDate(

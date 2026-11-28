@@ -752,6 +752,125 @@ describe('Oregon authorized representatives', () => {
   });
 });
 
+describe('Alaska corporations file', () => {
+  it('keys each entity by its entity number, takes the physical address as principal and the mailing address as mailing, and skips business name registrations', async () => {
+    const { entries, rejected } = await parseFixture(
+      entityParser('AK'),
+      'registry_ak.csv',
+    );
+
+    expect(rejected).toEqual([]);
+    expect(entries).toEqual([
+      {
+        entity: {
+          state: 'AK',
+          entity_number: '10000001',
+          source_id: '10000001',
+          name: 'Spruce Inlet Sample Outfitters LLC',
+          status: 'Good Standing',
+          formation_date: '2004-03-03',
+          registered_agent: null,
+          entity_type: 'Limited Liability Company',
+          principal_address_line1: '12 SAMPLE RD',
+          principal_city: 'WASILLA',
+          principal_state: 'AK',
+          principal_postal_code: '99654',
+          mailing_address_line1: '100 SAMPLE AVE',
+          mailing_city: 'ANCHORAGE',
+          mailing_state: 'AK',
+          mailing_postal_code: '99501',
+          aliases: ['Spruce Inlet Sample Guides'],
+        },
+        officers: [],
+      },
+      {
+        entity: expect.objectContaining({
+          entity_number: '20000002',
+          name: 'Tundra Lantern Example Corp',
+          status: 'Involuntarily Dissolved',
+          formation_date: '1998-11-23',
+          principal_address_line1: null,
+          mailing_address_line1: '40 EXAMPLE AVE',
+        }),
+        officers: [],
+      },
+    ]);
+    expect(entries[1]!.entity).not.toHaveProperty('aliases');
+  });
+
+  it('skips a business name registration whatever the case of its type', () => {
+    expect(
+      entityParser('AK')(
+        new RecordReader({
+          CORPTYPE: 'BUSINESS NAME REGISTRATION',
+          ENTITYNUMBER: '90009',
+          LEGALNAME: 'Glacier Sample Rentals',
+        }),
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('Alaska officials file', () => {
+  it('names a person first name first and an entity by its name', async () => {
+    const { entries, rejected } = await parseFixture(
+      detailParser('AK officials'),
+      'registry_ak_officials.csv',
+    );
+
+    expect(rejected).toEqual([]);
+    expect(entries).toEqual([
+      {
+        source_id: '10000001',
+        registered_agent: null,
+        officers: [{ name: 'Casey Fictional', title: 'Member' }],
+        ...UNSET_DETAILS,
+        rows: 1,
+      },
+      {
+        source_id: '10000001',
+        registered_agent: null,
+        officers: [{ name: 'Sample Holdings LLC', title: 'Manager' }],
+        ...UNSET_DETAILS,
+        rows: 1,
+      },
+    ]);
+  });
+});
+
+describe('Alaska agents file', () => {
+  it('keys each registered agent by the parent entity number, company or person, and reads a vacant agent as no agent', async () => {
+    const { entries, rejected } = await parseFixture(
+      detailParser('AK agents'),
+      'registry_ak_agents.csv',
+    );
+
+    expect(rejected).toEqual([]);
+    expect(
+      entries.map((entry) => [
+        entry.source_id,
+        entry.registered_agent,
+        entry.registered_agent_vacant,
+      ]),
+    ).toEqual([
+      ['10000001', 'Sample Agent Services Inc', false],
+      ['20000002', 'Morgan Example', false],
+      ['30000003', null, true],
+    ]);
+  });
+
+  it('reads a resigned agent as no agent', () => {
+    expect(
+      detailParser('AK agents')(
+        new RecordReader({
+          ParentEntityNumber: '30000003',
+          OfficialLastOrEntityName: 'Resigned',
+        }),
+      ),
+    ).toMatchObject({ registered_agent: null, registered_agent_vacant: true });
+  });
+});
+
 describe('Connecticut principals file', () => {
   it('keys each principal by the business Id, calls an undesignated one Principal and splits a joined designation', async () => {
     const { entries } = await parseFixture(
@@ -834,6 +953,9 @@ describe('registry columns', () => {
     ['DC', 'registry_dc.csv', false],
     ['IA', 'registry_ia.zip', true],
     ['OR', 'registry_or.csv', false],
+    ['AK', 'registry_ak.csv', false],
+    ['AK officials', 'registry_ak_officials.csv', false],
+    ['AK agents', 'registry_ak_agents.csv', false],
     ['CT principals', 'registry_ct_principals.csv', false],
     ['CT agents', 'registry_ct_agents.csv', false],
     ['NY status', 'registry_ny_status.csv', false],
@@ -866,6 +988,8 @@ describe('registry files', () => {
       ['NY addresses', 'NY'],
       ['CT principals', 'CT'],
       ['CT agents', 'CT'],
+      ['AK officials', 'AK'],
+      ['AK agents', 'AK'],
     ]);
   });
 });
