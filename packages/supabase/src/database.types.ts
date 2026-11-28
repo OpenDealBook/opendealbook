@@ -11433,6 +11433,7 @@ export type Database = {
           findings: Json
           finished_at: string | null
           follow_up: string | null
+          follow_up_sent_at: string | null
           id: string
           message_id: string
           model: string | null
@@ -11456,6 +11457,7 @@ export type Database = {
           findings?: Json
           finished_at?: string | null
           follow_up?: string | null
+          follow_up_sent_at?: string | null
           id?: string
           message_id: string
           model?: string | null
@@ -11479,6 +11481,7 @@ export type Database = {
           findings?: Json
           finished_at?: string | null
           follow_up?: string | null
+          follow_up_sent_at?: string | null
           id?: string
           message_id?: string
           model?: string | null
@@ -14206,7 +14209,6 @@ export type Database = {
           failure_reason: Database["public"]["Enums"]["ai_run_failure_reason"]
           findings: Json
           finished_at: string
-          follow_up: string
           id: string
           message_id: string
           overall: Database["public"]["Enums"]["seller_answer_check_overall"]
@@ -14977,6 +14979,10 @@ export type Database = {
           p_draft_id: string
           p_status: Database["public"]["Enums"]["lender_ask_ai_draft_status"]
         }
+        Returns: undefined
+      }
+      mark_seller_answer_check_follow_up_sent: {
+        Args: { p_check_id: string }
         Returns: undefined
       }
       mark_unlisted_state_registry_entities: {

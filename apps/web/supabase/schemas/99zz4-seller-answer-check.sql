@@ -26,6 +26,7 @@ create table if not exists public.seller_answer_check (
   created_at timestamptz not null default now(),
   finished_at timestamptz,
   failure_reason public.ai_run_failure_reason,
+  follow_up_sent_at timestamptz,
   foreign key (room_id, account_id) references public.seller_room (id, account_id) on delete cascade,
   foreign key (room_id, deal_id) references public.seller_room (id, deal_id) on delete cascade,
   constraint seller_answer_check_finished check ((status = 'running') = (finished_at is null)),
@@ -131,6 +132,39 @@ create trigger refuse_personal_account_row
   before insert or update of account_id on public.seller_answer_check
   for each row execute function odb.refuse_personal_account_row();
 
+-- Marking again keeps when it was first sent. The permission check comes
+-- before the row lock, so an outsider never waits on a check they cannot see.
+-- A locked team is refused here, not only by the table's lock trigger, since
+-- marking again writes no row for that trigger to see.
+create or replace function public.mark_seller_answer_check_follow_up_sent(p_check_id uuid)
+  returns void
+  language plpgsql security definer
+  set search_path = '' as $$
+declare
+  v_deal_id uuid;
+  v_account_id uuid;
+  v_check public.seller_answer_check;
+begin
+  select c.deal_id, c.account_id into v_deal_id, v_account_id
+  from public.seller_answer_check c where c.id = p_check_id;
+  if not public.has_deal_permission(v_deal_id, 'deals.work') then
+    raise exception 'only someone who works the deal marks a follow-up sent' using errcode = 'insufficient_privilege';
+  end if;
+  if odb.team_locked(v_account_id) and public.has_role_on_account(v_account_id) then
+    raise exception 'team is read-only' using errcode = 'insufficient_privilege';
+  end if;
+  select * into v_check from public.seller_answer_check where id = p_check_id for update;
+  if v_check.status <> 'checked' or v_check.follow_up is null then
+    raise exception 'only a checked answer''s follow-up is marked sent' using errcode = 'ODB05';
+  end if;
+  update public.seller_answer_check set follow_up_sent_at = now()
+  where id = p_check_id and follow_up_sent_at is null;
+end;
+$$;
+
+revoke all on function public.mark_seller_answer_check_follow_up_sent(uuid) from public, anon, service_role;
+grant execute on function public.mark_seller_answer_check_follow_up_sent(uuid) to authenticated;
+
 -- Worked out on read, never stored: a check is stale once, since it started,
 -- the seller has answered the question again, a file has been attached to the
 -- question, or a deal document has arrived or had its text land, since the
@@ -170,8 +204,9 @@ $$;
 revoke all on function public.seller_answer_check_is_stale(public.seller_answer_check) from public, anon;
 grant execute on function public.seller_answer_check_is_stale(public.seller_answer_check) to authenticated, service_role;
 
--- Buyer's counsel see results only, never steps, model, credits or requester,
--- and each finding cites only documents counsel can open.
+-- Buyer's counsel see results only, never steps, model, credits, requester,
+-- the team's drafted follow-up or whether it was sent, and each finding cites
+-- only documents counsel can open.
 create or replace function public.buyer_counsel_seller_answer_checks(deal_id uuid)
   returns table (
     id uuid,
@@ -181,7 +216,6 @@ create or replace function public.buyer_counsel_seller_answer_checks(deal_id uui
     failure_reason public.ai_run_failure_reason,
     overall public.seller_answer_check_overall,
     findings jsonb,
-    follow_up text,
     created_at timestamptz,
     finished_at timestamptz,
     stale boolean
@@ -200,7 +234,7 @@ create or replace function public.buyer_counsel_seller_answer_checks(deal_id uui
            ), '[]'::jsonb)) order by f.n), '[]'::jsonb)
            from jsonb_array_elements(c.findings) with ordinality as f(finding, n)
          ),
-         c.follow_up, c.created_at, c.finished_at,
+         c.created_at, c.finished_at,
          public.seller_answer_check_is_stale(c)
   from public.seller_answer_check c
   where c.deal_id = buyer_counsel_seller_answer_checks.deal_id

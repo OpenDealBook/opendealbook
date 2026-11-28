@@ -588,22 +588,22 @@ select function_privs_are(
 select tests.login_as('sac_counsel');
 
 select results_eq(
-  $$ select id, question_id, message_id, status::text, overall::text, findings, follow_up, created_at, finished_at, stale
+  $$ select id, question_id, message_id, status::text, overall::text, findings, created_at, finished_at, stale
      from public.buyer_counsel_seller_answer_checks('5ac00000-0000-0000-0000-0000000000d1')
      where id = '5ac00000-0000-0000-0000-0000000000c1' $$,
   $$ values ('5ac00000-0000-0000-0000-0000000000c1'::uuid, '5ac00000-0000-0000-0000-0000000000e1'::uuid,
        '5ac00000-0000-0000-0000-0000000000a1'::uuid, 'checked', 'consistent',
        '[{"claim": "The lease is assignable", "verdict": "supported", "citations": [
          {"documentId": "5ac00000-0000-0000-0000-00000000c005", "documentName": "lease.pdf", "version": 1, "pageFrom": 1, "pageTo": 1, "excerpt": "Assignable with consent.", "fromOcr": false}]}]'::jsonb,
-       'Please upload the lease consent clause.', now(), now(), true) $$,
+       now(), now(), true) $$,
   'buyer''s counsel read a check''s result and whether it is stale, citing only documents they can open, verdicts unchanged'
 );
 
 select results_eq(
   $$ select p.proargnames[2:] collate "default" from pg_proc p where p.oid = 'public.buyer_counsel_seller_answer_checks(uuid)'::regprocedure $$,
-  $$ values (array['id', 'question_id', 'message_id', 'status', 'failure_reason', 'overall', 'findings', 'follow_up',
+  $$ values (array['id', 'question_id', 'message_id', 'status', 'failure_reason', 'overall', 'findings',
        'created_at', 'finished_at', 'stale']) $$,
-  'buyer''s counsel never get a check''s steps, model, credits or requester'
+  'buyer''s counsel never get a check''s steps, model, credits, requester, drafted follow-up or whether it was sent'
 );
 
 select results_eq(
@@ -643,6 +643,167 @@ select tests.login_as('sac_foreign');
 select is_empty(
   $$ select 1 from public.buyer_counsel_seller_answer_checks('5ac00000-0000-0000-0000-0000000000d1') $$,
   'another team reads no check through counsel''s function'
+);
+
+-- The team records that a check's follow-up was sent to the seller, once.
+-- c1 is checked with a follow-up, c3 is still running, and c2 has failed.
+select tests.login_as('sac_foreign');
+
+select throws_ok(
+  $$ select public.mark_seller_answer_check_follow_up_sent('5ac00000-0000-0000-0000-0000000000c3') $$,
+  '42501', null,
+  'another team is refused for permission before learning a check cannot be marked'
+);
+
+select tests.login_as('sac_viewer');
+
+select throws_ok(
+  $$ select public.mark_seller_answer_check_follow_up_sent('5ac00000-0000-0000-0000-0000000000c1') $$,
+  '42501', null,
+  'a teammate without deals.work cannot mark a follow-up sent'
+);
+
+select tests.login_as('sac_counsel');
+
+select throws_ok(
+  $$ select public.mark_seller_answer_check_follow_up_sent('5ac00000-0000-0000-0000-0000000000c1') $$,
+  '42501', null,
+  'buyer''s counsel cannot mark a follow-up sent'
+);
+
+select tests.login_as('sac_owner');
+
+select throws_ok(
+  $$ select public.mark_seller_answer_check_follow_up_sent('5ac00000-0000-0000-0000-0000000000ff') $$,
+  '42501', null,
+  'a check that does not exist is refused for permission'
+);
+
+select throws_ok(
+  $$ select public.mark_seller_answer_check_follow_up_sent('5ac00000-0000-0000-0000-0000000000c3') $$,
+  'ODB05', 'only a checked answer''s follow-up is marked sent',
+  'a running check''s follow-up is not marked sent'
+);
+
+reset role;
+
+update public.seller_answer_check set follow_up = 'Please send the estoppel.'
+where id = '5ac00000-0000-0000-0000-0000000000c2';
+
+update public.seller_answer_check set status = 'checked', overall = 'no_claims', finished_at = now()
+where id = '5ac00000-0000-0000-0000-0000000000c3';
+
+select tests.login_as('sac_owner');
+
+select throws_ok(
+  $$ select public.mark_seller_answer_check_follow_up_sent('5ac00000-0000-0000-0000-0000000000c2') $$,
+  'ODB05', 'only a checked answer''s follow-up is marked sent',
+  'a failed check''s follow-up is not marked sent, even when it has one'
+);
+
+select throws_ok(
+  $$ select public.mark_seller_answer_check_follow_up_sent('5ac00000-0000-0000-0000-0000000000c3') $$,
+  'ODB05', 'only a checked answer''s follow-up is marked sent',
+  'a checked answer with no follow-up is not marked sent'
+);
+
+select results_eq(
+  $$ select follow_up_sent_at from public.seller_answer_check where id = '5ac00000-0000-0000-0000-0000000000c1' $$,
+  array[null::timestamptz],
+  'a follow-up starts unsent'
+);
+
+select results_eq(
+  $$ select public.seller_answer_check_is_stale(c) from public.seller_answer_check c
+     where id = '5ac00000-0000-0000-0000-0000000000c1' $$,
+  array[true],
+  'the check about to be marked is stale, since the seller has answered again'
+);
+
+select lives_ok(
+  $$ select public.mark_seller_answer_check_follow_up_sent('5ac00000-0000-0000-0000-0000000000c1') $$,
+  'someone who works the deal marks a stale checked answer''s follow-up sent'
+);
+
+select tests.login_as('sac_member');
+
+select results_eq(
+  $$ select follow_up_sent_at from public.seller_answer_check where id = '5ac00000-0000-0000-0000-0000000000c1' $$,
+  array[now()],
+  'a teammate reads that the follow-up was sent'
+);
+
+reset role;
+
+update public.seller_answer_check set follow_up_sent_at = now() - interval '1 hour'
+where id = '5ac00000-0000-0000-0000-0000000000c1';
+
+select tests.login_as('sac_member');
+
+select lives_ok(
+  $$ select public.mark_seller_answer_check_follow_up_sent('5ac00000-0000-0000-0000-0000000000c1') $$,
+  'marking a follow-up sent again succeeds'
+);
+
+select results_eq(
+  $$ select follow_up_sent_at from public.seller_answer_check where id = '5ac00000-0000-0000-0000-0000000000c1' $$,
+  array[now() - interval '1 hour'],
+  'marking a follow-up sent again keeps when it was first sent'
+);
+
+reset role;
+
+update public.seller_answer_check set follow_up = 'Please send the rent roll.'
+where id = '5ac00000-0000-0000-0000-0000000000c3';
+
+update public.accounts set trial_ends_at = now() - interval '1 day'
+where id = tests.account_id('sac-team');
+
+select tests.login_as('sac_owner');
+
+select throws_ok(
+  $$ select public.mark_seller_answer_check_follow_up_sent('5ac00000-0000-0000-0000-0000000000c3') $$,
+  '42501', 'team is read-only',
+  'a locked team cannot mark a follow-up sent'
+);
+
+select throws_ok(
+  $$ select public.mark_seller_answer_check_follow_up_sent('5ac00000-0000-0000-0000-0000000000c1') $$,
+  '42501', 'team is read-only',
+  'a locked team is refused even when the follow-up is already marked sent'
+);
+
+select results_eq(
+  $$ select follow_up_sent_at from public.seller_answer_check where id = '5ac00000-0000-0000-0000-0000000000c3' $$,
+  array[null::timestamptz],
+  'a locked team''s refused mark leaves the follow-up unsent'
+);
+
+select tests.logout();
+reset role;
+
+update public.accounts set trial_ends_at = null
+where id = tests.account_id('sac-team');
+
+select tests.login_as('sac_owner');
+
+select throws_ok(
+  $$ update public.seller_answer_check set follow_up_sent_at = null where id = '5ac00000-0000-0000-0000-0000000000c1' $$,
+  '42501', null,
+  'the team cannot unmark a sent follow-up by writing the table'
+);
+
+select tests.login_as_service_role();
+
+select throws_ok(
+  $$ update public.seller_answer_check set follow_up_sent_at = null where id = '5ac00000-0000-0000-0000-0000000000c1' $$,
+  '42501', null,
+  'the server does not write whether a follow-up was sent'
+);
+
+select function_privs_are(
+  'public', 'mark_seller_answer_check_follow_up_sent', array['uuid'], 'service_role', array[]::text[],
+  'the server cannot mark a follow-up sent, which only a person does'
 );
 
 -- AI calls meter against the check that made them.
