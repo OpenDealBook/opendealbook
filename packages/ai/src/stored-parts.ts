@@ -26,17 +26,23 @@ export function parseStoredParts(
     });
 }
 
-function partText(
-  { documentName, page, sheet, note }: AnswerPart,
-  withNote = true,
-): string {
-  const opensAt =
-    page !== undefined
-      ? ` (page ${page})`
-      : sheet !== undefined
-        ? ` (sheet ${sheet})`
-        : '';
-  return `Document: ${documentName}${opensAt}${note && withNote ? `. ${note}` : ''}`;
+function partText(part: AnswerPart, withNote = true): string {
+  switch (part.kind) {
+    case 'document': {
+      const { documentName, page, sheet, note } = part;
+      const opensAt =
+        page !== undefined
+          ? ` (page ${page})`
+          : sheet !== undefined
+            ? ` (sheet ${sheet})`
+            : '';
+      return `Document: ${documentName}${opensAt}${note && withNote ? `. ${note}` : ''}`;
+    }
+    default: {
+      const unhandled: never = part.kind;
+      throw new Error(`Unhandled answer part kind: ${String(unhandled)}`);
+    }
+  }
 }
 
 export function partsText(parts: AnswerPart[]): string {

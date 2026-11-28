@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const answerPart = z.object({
+const documentPart = z.object({
   id: z.int(),
   kind: z.literal('document'),
   v: z.literal(1),
@@ -11,5 +11,7 @@ export const answerPart = z.object({
   sheet: z.string().optional(),
   note: z.string().optional(),
 });
+
+export const answerPart = z.discriminatedUnion('kind', [documentPart]);
 
 export type AnswerPart = z.infer<typeof answerPart>;
