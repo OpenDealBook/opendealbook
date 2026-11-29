@@ -26,10 +26,26 @@ async function mailpit<Body>(path: string): Promise<Body> {
   return response.json();
 }
 
-async function newestMatching(to: string, subject: RegExp | undefined) {
+async function matching(to: string, subject: RegExp | undefined) {
   const query = new URLSearchParams({ query: `to:"${to}"` });
   const { messages } = await mailpit<MailpitSearch>(`/api/v1/search?${query}`);
-  return messages.find((summary) => !subject || subject.test(summary.Subject));
+  return messages.filter(
+    (summary) => !subject || subject.test(summary.Subject),
+  );
+}
+
+async function newestMatching(to: string, subject: RegExp | undefined) {
+  return (await matching(to, subject))[0];
+}
+
+export async function countMessages({
+  to,
+  subject,
+}: {
+  to: string;
+  subject?: RegExp;
+}): Promise<number> {
+  return (await matching(to, subject)).length;
 }
 
 export async function waitForMessage({

@@ -486,11 +486,11 @@ describe('browser Back with unsaved edits', () => {
   it('goes back in one step without asking once the edits are saved', async () => {
     showEditor();
     await type('Current assets', '500,000');
-    const guardLeft = nextPopstate();
     await press('Save');
-    await act(() => guardLeft);
+    await settle();
 
     await browserBack();
+    await act(historyTraversed);
 
     expect(dialogText()).toBeNull();
     expect(window.location.pathname).toBe(FINANCIALS);

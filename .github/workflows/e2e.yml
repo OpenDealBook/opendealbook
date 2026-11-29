@@ -131,19 +131,25 @@ jobs:
         run: rm "$RUNNER_TEMP/images.tar.zst"
 
       - name: Run e2e
-        run: pnpm run-e2e
+        id: e2e
+        run: |
+          set -o pipefail
+          pnpm run-e2e | tee "$RUNNER_TEMP/e2e.log"
+          if grep -qE '^ *[0-9]+ flaky$' "$RUNNER_TEMP/e2e.log"; then
+            echo "flaky=true" >> "$GITHUB_OUTPUT"
+          fi
         env:
           E2E_IMAGES_PRELOADED: '1'
 
       - name: Save compose logs
-        if: failure()
+        if: failure() || steps.e2e.outputs.flaky == 'true'
         run: |
           mkdir -p apps/e2e/.stack-logs
           docker compose --profile core --profile notifications logs --no-color \
             > apps/e2e/.stack-logs/compose.log
 
       - name: Upload report, traces, and logs
-        if: failure()
+        if: failure() || steps.e2e.outputs.flaky == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: e2e-report

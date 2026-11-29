@@ -650,9 +650,15 @@ function onGuardEntry(): boolean {
   return window.history.state?.unsavedGuard === true;
 }
 
+function belowGuardEntry(): boolean {
+  return window.history.state?.belowUnsavedGuard === true;
+}
+
 function pushGuardEntry() {
+  const state = window.history.state;
+  window.history.replaceState({ ...state, belowUnsavedGuard: true }, '');
   window.history.pushState(
-    { ...window.history.state, unsavedGuard: true },
+    { ...state, unsavedGuard: true },
     '',
     window.location.href,
   );
@@ -672,12 +678,21 @@ export function UnsavedChangesGuard({
   const holding =
     props.dirty && leaving?.kind !== 'back' && leaving?.kind !== 'discarded';
   const holdingRef = useRef(holding);
+  const onGuardRef = useRef(false);
+  const afterGuardPopRef = useRef<(() => void) | null>(null);
 
   useLayoutEffect(() => {
     holdingRef.current = holding;
   }, [holding]);
 
+  function pushGuard() {
+    pushGuardEntry();
+    onGuardRef.current = true;
+  }
+
   useEffect(() => {
+    onGuardRef.current = onGuardEntry();
+
     function holdLink(event: MouseEvent) {
       const anchor = (event.target as Element).closest('a');
       const opensElsewhere =
@@ -694,14 +709,35 @@ export function UnsavedChangesGuard({
       setLeaving({ kind: 'link', anchor });
     }
 
-    document.addEventListener('click', holdLink, true);
+    function onPopFromGuard() {
+      const wasOnGuard = onGuardRef.current;
+      onGuardRef.current = onGuardEntry();
+      if (!wasOnGuard || onGuardRef.current) {
+        return;
+      }
+      const afterGuardPop = afterGuardPopRef.current;
+      afterGuardPopRef.current = null;
+      if (afterGuardPop) {
+        afterGuardPop();
+      } else if (holdingRef.current) {
+        setLeaving({ kind: 'back' });
+      } else if (belowGuardEntry()) {
+        window.history.back();
+      }
+    }
 
-    return () => document.removeEventListener('click', holdLink, true);
+    document.addEventListener('click', holdLink, true);
+    window.addEventListener('popstate', onPopFromGuard);
+
+    return () => {
+      document.removeEventListener('click', holdLink, true);
+      window.removeEventListener('popstate', onPopFromGuard);
+    };
   }, []);
 
   function keepEditing() {
     if (leaving?.kind === 'back') {
-      pushGuardEntry();
+      pushGuard();
     }
     setLeaving(null);
   }
@@ -725,17 +761,9 @@ export function UnsavedChangesGuard({
       return;
     }
     setLeaving({ kind: 'discarded' });
-    window.addEventListener('popstate', () => router.push(href), {
-      once: true,
-    });
+    afterGuardPopRef.current = () => router.push(href);
     window.history.back();
   }
-
-  useEffect(() => {
-    if (!props.dirty && onGuardEntry()) {
-      window.history.back();
-    }
-  }, [props.dirty]);
 
   useEffect(() => {
     if (!holding) {
@@ -743,24 +771,16 @@ export function UnsavedChangesGuard({
     }
 
     if (!onGuardEntry()) {
-      pushGuardEntry();
+      pushGuard();
     }
 
     function holdUnload(event: BeforeUnloadEvent) {
       event.preventDefault();
     }
 
-    function holdBack() {
-      setLeaving({ kind: 'back' });
-    }
-
     window.addEventListener('beforeunload', holdUnload);
-    window.addEventListener('popstate', holdBack);
 
-    return () => {
-      window.removeEventListener('beforeunload', holdUnload);
-      window.removeEventListener('popstate', holdBack);
-    };
+    return () => window.removeEventListener('beforeunload', holdUnload);
   }, [holding]);
 
   return (

@@ -2,7 +2,7 @@ import { faker } from '@faker-js/faker';
 import { expect, type Page } from '@playwright/test';
 
 import type { Cleanup } from './cleanup';
-import { firstLink, waitForMessage } from './mail';
+import { countMessages, firstLink, waitForMessage } from './mail';
 
 import { randomBytes } from 'node:crypto';
 
@@ -36,6 +36,10 @@ export function createAuth(cleanup: Cleanup) {
         subject: /confirm/i,
       });
       await page.goto(firstLink(confirmation, /\/auth\/v1\/verify/));
+      expect(
+        await countMessages({ to: user.email, subject: /confirm/i }),
+        `exactly one confirmation email to ${user.email}`,
+      ).toBe(1);
 
       // A fresh account is not onboarded, so /home bounces to /onboarding.
       await page.waitForURL(/\/(home|onboarding)(\/|$)/);
