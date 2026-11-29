@@ -1,6 +1,8 @@
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { withHeldTransaction } from '@odb/supabase/test-support/two-sessions';
+
 import {
   appendDealEvent,
   provisionAccount,
@@ -10,8 +12,6 @@ import {
 import { anonymizeClose } from './anonymizeClose';
 import { detectDuplicates } from './detectDuplicates';
 import { recordDealActivity } from './recordDealActivity';
-
-import { setTimeout as sleep } from 'node:timers/promises';
 
 let account: IntegrationAccount;
 const poolCleanup: {
@@ -608,31 +608,17 @@ describe('pool writes when the team delete commits mid-run (integration)', () =>
     keyInsertRpc: string,
     work: () => Promise<void>,
   ) {
-    const deleter = new pg.Client({ connectionString: DB_URL });
-    const observer = new pg.Client({ connectionString: DB_URL });
-    await deleter.connect();
-    await observer.connect();
     try {
-      await deleter.query('begin');
-      await deleter.query('delete from public.accounts where id = $1', [
-        owner.accountId,
-      ]);
-      const run = work();
-      let poolKeyInsertAwaitsLock = false;
-      while (!poolKeyInsertAwaitsLock) {
-        await sleep(50);
-        const { rows } = await observer.query(
-          "select 1 from pg_stat_activity where pid <> pg_backend_pid() and wait_event_type = 'Lock' and query like $1",
-          [`%${keyInsertRpc}%`],
-        );
-        poolKeyInsertAwaitsLock = rows.length > 0;
-      }
-      await deleter.query('commit');
-      await run;
+      await withHeldTransaction({
+        connectionString: DB_URL,
+        hold: {
+          text: 'delete from public.accounts where id = $1',
+          values: [owner.accountId],
+        },
+        waiterQueryContains: keyInsertRpc,
+        work,
+      });
     } finally {
-      await deleter.query('rollback');
-      await deleter.end();
-      await observer.end();
       await owner.cleanup();
     }
   }
@@ -682,5 +668,73 @@ describe('pool writes when the team delete commits mid-run (integration)', () =>
     );
     info.mockRestore();
     expect(await deletePoolRowsFor('comp_pool', industry)).toBe(0);
+  });
+});
+
+describe('withHeldTransaction (integration)', () => {
+  it('fails fast with the SQLSTATE when its held lock is never granted', async () => {
+    const lockKey = Math.floor(Math.random() * 1_000_000_000);
+    const blocker = new pg.Client({ connectionString: DB_URL });
+    await blocker.connect();
+    await blocker.query('begin');
+    await blocker.query('select pg_advisory_xact_lock($1)', [lockKey]);
+    try {
+      await expect(
+        withHeldTransaction({
+          connectionString: DB_URL,
+          hold: { text: 'select pg_advisory_xact_lock($1)', values: [lockKey] },
+          waiterQueryContains: 'never runs',
+          work: async () => {},
+        }),
+      ).rejects.toThrow('SQLSTATE 55P03');
+    } finally {
+      await blocker.end();
+    }
+  });
+
+  it('fails fast when the work never waits on the held lock', async () => {
+    await expect(
+      withHeldTransaction({
+        connectionString: DB_URL,
+        hold: { text: 'select 1' },
+        waiterQueryContains: 'never waits',
+        work: async () => {},
+      }),
+    ).rejects.toThrow(
+      'no session waited on a lock for a query matching "never waits" within 10000ms',
+    );
+  });
+
+  it('keeps the original error when the holder connection dies', async () => {
+    await expect(
+      withHeldTransaction({
+        connectionString: DB_URL,
+        hold: { text: 'select pg_terminate_backend(pg_backend_pid())' },
+        waiterQueryContains: 'never runs',
+        work: async () => {},
+      }),
+    ).rejects.toThrow('SQLSTATE 57P01');
+  });
+
+  it('matches the waiting query as a plain substring, not a LIKE pattern', async () => {
+    const lockKey = Math.floor(Math.random() * 1_000_000_000);
+    let waiting: Promise<void> = Promise.resolve();
+    await expect(
+      withHeldTransaction({
+        connectionString: DB_URL,
+        hold: { text: 'select pg_advisory_xact_lock($1)', values: [lockKey] },
+        waiterQueryContains: 'pool_key_x',
+        work: async () => {
+          const waiter = new pg.Client({ connectionString: DB_URL });
+          await waiter.connect();
+          waiting = waiter
+            .query("select pg_advisory_xact_lock($1), 'poolXkey_x'", [lockKey])
+            .then(() => waiter.end());
+        },
+      }),
+    ).rejects.toThrow(
+      'no session waited on a lock for a query matching "pool_key_x" within 10000ms',
+    );
+    await waiting;
   });
 });

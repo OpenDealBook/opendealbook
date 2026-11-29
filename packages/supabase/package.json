@@ -17,7 +17,8 @@
     "./client": "./src/client.ts",
     "./hooks": "./src/hooks/index.ts",
     "./storage-key": "./src/storage-key.ts",
-    "./test-support/team-billing": "./src/test-support/team-billing.ts"
+    "./test-support/team-billing": "./src/test-support/team-billing.ts",
+    "./test-support/two-sessions": "./src/test-support/two-sessions.ts"
   },
   "scripts": {
     "clean": "git clean -xdf .turbo node_modules",
@@ -34,7 +35,9 @@
   "devDependencies": {
     "@odb/tsconfig": "workspace:*",
     "@types/node": "catalog:",
+    "@types/pg": "catalog:",
     "@types/react": "catalog:",
+    "pg": "catalog:",
     "vitest": "catalog:"
   },
   "peerDependencies": {
