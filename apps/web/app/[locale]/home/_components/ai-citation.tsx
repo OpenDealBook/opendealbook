@@ -26,12 +26,9 @@ import { Badge } from '@odb/ui/badge';
 import { HoverCardTrigger } from '@odb/ui/hover-card';
 
 import { AnswerParts, Figure } from './ai-answer-parts';
+import { remarkCitations } from './answer-citations';
 import { remarkFigures } from './answer-figures';
 import { openDataRoomWindow } from './data-room-document-link';
-
-const LABEL = /\[([^[\]]+ v\d+, [^[\]]+)\](?!\()/g;
-const CODE =
-  /^ {0,3}(`{3,}|~{3,}).*\n[\s\S]*?(?:^ {0,3}\1.*$|(?![\s\S]))|(?<!\\)(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?[^`]\2(?!`)/gm;
 
 export const AnswerCitations = createContext<{
   dealId: string;
@@ -165,27 +162,6 @@ export function AiAnswer({
 }) {
   const t = useTranslations('dealAsk.links');
 
-  function cite(prose: string) {
-    return prose
-      .replaceAll('<', '&lt;')
-      .replace(LABEL, (written, label: string) => {
-        const index = citations.findIndex(
-          (cited) => citationLabel(cited) === label,
-        );
-        return index === -1
-          ? written
-          : `<citation index="${index}"></citation>`;
-      });
-  }
-
-  let markdown = '';
-  let at = 0;
-  for (const code of text.matchAll(CODE)) {
-    markdown += cite(text.slice(at, code.index)) + code[0];
-    at = code.index + code[0].length;
-  }
-  markdown += cite(text.slice(at));
-
   return (
     <AnswerCitations value={{ dealId, citations, readable }}>
       <AnswerParts value={parts}>
@@ -204,11 +180,12 @@ export function AiAnswer({
           components={COMPONENTS}
           remarkPlugins={[
             ...Object.values(defaultRemarkPlugins),
+            [remarkCitations, { citations }],
             [remarkFigures, { parts }],
           ]}
           parseMarkdownIntoBlocksFn={wholeAnswer}
         >
-          {markdown}
+          {text}
         </MessageResponse>
       </AnswerParts>
     </AnswerCitations>

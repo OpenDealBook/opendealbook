@@ -304,15 +304,13 @@ describe('AiAnswer', () => {
     expect(container.textContent).toBe('Gone cim.pdf, unavailable, From scan.');
   });
 
-  it('shows a citation tag the model wrote itself as text, not as a badge', () => {
+  it('drops a citation tag the model wrote itself, without a badge', () => {
     render('Trust me <citation index="0"></citation>.', [PAGES], {
       'doc-cim': 2,
     });
 
     expect(buttons()).toEqual([]);
-    expect(container.textContent).toBe(
-      'Trust me <citation index="0"></citation>.',
-    );
+    expect(container.textContent).toBe('Trust me .');
   });
 
   it('renders nothing for a citation tag whose index has no citation', () => {
@@ -382,6 +380,44 @@ describe('AiAnswer', () => {
     );
     act(() => button('cim.pdf v2, p. 4-5')!.click());
     expect(open).not.toHaveBeenCalled();
+  });
+
+  it('turns a label after a heading that ends an unclosed backtick into a citation', () => {
+    render('# a `b\n[cim.pdf v2, p. 4-5]`', [PAGES], { 'doc-cim': 2 });
+
+    expect(buttons().map((chip) => chip.textContent)).toEqual([
+      'cim.pdf v2, p. 4-5',
+    ]);
+  });
+
+  it('leaves an escaped label as written, even after a cited paragraph', () => {
+    render(
+      'First [cim.pdf v2, p. 4-5].\n\nOdd \\[cim.pdf v2, p. 4-5\\].',
+      [PAGES],
+      { 'doc-cim': 2 },
+    );
+
+    expect(buttons().map((chip) => chip.textContent)).toEqual([
+      'cim.pdf v2, p. 4-5',
+    ]);
+    expect(container.textContent).toContain('Odd [cim.pdf v2, p. 4-5].');
+  });
+
+  it('shows html the model wrote as text', () => {
+    render('Say <b>bold</b>.', [], {});
+
+    expect(container.querySelector('b')).toBeNull();
+    expect(container.textContent).toBe('Say <b>bold</b>.');
+  });
+
+  it('keeps the prose of an html block as text, without a citation chip or tag', () => {
+    render('<div>Real prose <citation index="0"></citation></div>', [PAGES], {
+      'doc-cim': 2,
+    });
+
+    expect(buttons()).toEqual([]);
+    expect(container.textContent).toContain('Real prose');
+    expect(container.textContent).not.toContain('citation');
   });
 
   it('shows angle brackets in prose and code as written', () => {
@@ -486,19 +522,16 @@ describe('AiAnswer document cards', () => {
     expect(container.textContent).not.toContain('Newer version');
   });
 
-  it('shows a figure tag the model wrote itself as text, not as a card', () => {
+  it('drops a figure tag the model wrote itself, without placing its card there', () => {
     render('Trust me <figure index="0"></figure>.', [], { 'doc-cim': 2 }, [
       CARD,
     ]);
 
-    expect(
-      container.textContent!.startsWith(
-        'Trust me <figure index="0"></figure>.',
-      ),
-    ).toBe(true);
+    expect(cards()).toHaveLength(1);
+    expect(container.textContent!.startsWith('Trust me .')).toBe(true);
   });
 
-  it('shows a figure tag that inline code fails to hide across a blank line as text, without a card', () => {
+  it('drops a figure tag that inline code fails to hide across a blank line, without a card', () => {
     render(
       'a `b\n\n<figure index="7"></figure>\n\nc` d',
       [],
@@ -507,7 +540,7 @@ describe('AiAnswer document cards', () => {
     );
 
     expect(cards()).toEqual([]);
-    expect(container.textContent).toContain('<figure index="7"></figure>');
+    expect(container.textContent).not.toContain('figure');
   });
 
   it('adds no card for a figure tag hidden in broken inline code, even one naming a real card', () => {
@@ -519,7 +552,7 @@ describe('AiAnswer document cards', () => {
     );
 
     expect(cards()).toHaveLength(1);
-    expect(container.textContent).toContain('<figure index="0"></figure>');
+    expect(container.textContent).not.toContain('figure');
   });
 
   it.each(['3', 'x'])(
@@ -544,6 +577,32 @@ describe('AiAnswer document cards', () => {
       expect(container.textContent).toBe('Before  after');
     },
   );
+
+  it('keeps the prose of an html block as text while dropping its figure tag', () => {
+    render(
+      '<div>Real prose <figure index="0"></figure></div>',
+      [],
+      {
+        'doc-cim': 2,
+      },
+      [CARD],
+    );
+
+    expect(cards()).toHaveLength(1);
+    expect(container.textContent).toContain('Real prose');
+    expect(container.textContent).not.toContain('<figure');
+  });
+
+  it('keeps a citation that shares a paragraph with a figure token', () => {
+    render('[cim.pdf v2, p. 4-5] [[figure 1]]', [PAGES], { 'doc-cim': 2 }, [
+      CARD,
+    ]);
+
+    expect(buttons().map((chip) => chip.textContent)).toEqual([
+      'cim.pdf v2, p. 4-5',
+      'Open',
+    ]);
+  });
 
   it('shows a card once, where it is first placed', () => {
     render('x [[figure 1]] y [[figure 1]] z', [], { 'doc-cim': 2 }, [CARD]);

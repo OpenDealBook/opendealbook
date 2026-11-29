@@ -9,7 +9,6 @@ import type {
 import type { AnswerPart } from '@odb/ai/parts';
 
 const MARKER = /\[\[figure (\d+)\]\]/g;
-const FIGURE_TAG = /<\/?figure[\s/>]/i;
 
 function figureNode(index: number): Paragraph {
   return {
@@ -23,11 +22,11 @@ function isEmpty(node: RootContent): boolean {
   if (node.type === 'text') {
     return node.value.trim() === '';
   }
-  return 'children' in node && node.children.every(isEmpty);
-}
-
-function isFigureTag(node: RootContent): boolean {
-  return node.type === 'html' && FIGURE_TAG.test(node.value);
+  return (
+    'children' in node &&
+    node.data?.hName === undefined &&
+    node.children.every(isEmpty)
+  );
 }
 
 export function remarkFigures({ parts }: { parts: AnswerPart[] }) {
@@ -62,9 +61,6 @@ export function remarkFigures({ parts }: { parts: AnswerPart[] }) {
             return [{ type: 'text', value: piece }];
           });
         }
-        if (isFigureTag(child)) {
-          return [];
-        }
         if ('children' in child) {
           const inner = lift(child);
           lifted.push(...inner);
@@ -95,7 +91,7 @@ export function remarkFigures({ parts }: { parts: AnswerPart[] }) {
         if (child.type !== 'text') {
           const inner = 'children' in child ? lift(child) : [];
           lifted.push(...inner);
-          if (!isFigureTag(child) && !(inner.length > 0 && isEmpty(child))) {
+          if (!(inner.length > 0 && isEmpty(child))) {
             run.push(child);
           }
           continue;
@@ -116,9 +112,6 @@ export function remarkFigures({ parts }: { parts: AnswerPart[] }) {
     tree.children = tree.children.flatMap((block): RootContent[] => {
       if (block.type === 'paragraph') {
         return splitParagraph(block);
-      }
-      if (isFigureTag(block)) {
-        return [];
       }
       if (!('children' in block)) {
         return [block];
