@@ -223,27 +223,6 @@ export async function POST(request: Request) {
     return refuse(409, refusal.error, refusal.code);
   }
 
-  const { mode, request: draftRequest } = lenderAskDraft({
-    roomId: ask.room_id,
-    locale,
-    ask: {
-      title: ask.title,
-      body: ask.body,
-      messages: messages.map((message) => ({
-        side:
-          message.side === 'lender' ? ('lender' as const) : ('team' as const),
-        text: message.body,
-      })),
-      sellerAnswers: sellerAnswers.map((answer) => answer.body),
-      attachments: readable.map((document) => ({
-        documentId: document.id,
-        name: document.name,
-        version: document.version,
-      })),
-      skippedAttachments: shownIds.length - readable.length,
-    },
-  });
-
   const { dealId } = scope;
   const privateFolderId = ask.lender_room.private_folder_id;
 
@@ -266,6 +245,29 @@ export async function POST(request: Request) {
 
   return eventStream(
     async (send) => {
+      const { mode, request: draftRequest } = lenderAskDraft({
+        roomId: ask.room_id,
+        locale,
+        ask: {
+          title: ask.title,
+          body: ask.body,
+          messages: messages.map((message) => ({
+            side:
+              message.side === 'lender'
+                ? ('lender' as const)
+                : ('team' as const),
+            text: message.body,
+          })),
+          sellerAnswers: sellerAnswers.map((answer) => answer.body),
+          attachments: readable.map((document) => ({
+            documentId: document.id,
+            name: document.name,
+            version: document.version,
+          })),
+          skippedAttachments: shownIds.length - readable.length,
+        },
+      });
+
       const outcome = await answerWithDocuments(
         ai,
         {

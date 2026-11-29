@@ -214,39 +214,41 @@ export async function POST(request: Request) {
     return refuse(409, refusal.error, refusal.code);
   }
 
-  const { data: deal } = await client
-    .from('deal')
-    .select('firm!inner(name)')
-    .eq('id', scope.dealId)
-    .single()
-    .throwOnError();
-  const question = answer.seller_room_question;
-  const { mode, request: checkRequest } = answerCheck({
-    dealName: dealDisplayName(deal),
-    locale,
-    thread: [
-      {
-        side: 'buyer',
-        text: question.body
-          ? `${question.title}\n\n${question.body}`
-          : question.title,
-      },
-      ...messages.map((message) => ({
-        side:
-          message.side === 'seller' ? ('seller' as const) : ('buyer' as const),
-        text: message.body,
-      })),
-    ],
-    attachments: readable.map((document) => ({
-      documentId: document.id,
-      name: document.name,
-      version: document.version,
-    })),
-    skippedAttachments: attachedIds.length - readable.length,
-  });
-
   return eventStream(
     async (send) => {
+      const { data: deal } = await client
+        .from('deal')
+        .select('firm!inner(name)')
+        .eq('id', scope.dealId)
+        .single()
+        .throwOnError();
+      const question = answer.seller_room_question;
+      const { mode, request: checkRequest } = answerCheck({
+        dealName: dealDisplayName(deal),
+        locale,
+        thread: [
+          {
+            side: 'buyer',
+            text: question.body
+              ? `${question.title}\n\n${question.body}`
+              : question.title,
+          },
+          ...messages.map((message) => ({
+            side:
+              message.side === 'seller'
+                ? ('seller' as const)
+                : ('buyer' as const),
+            text: message.body,
+          })),
+        ],
+        attachments: readable.map((document) => ({
+          documentId: document.id,
+          name: document.name,
+          version: document.version,
+        })),
+        skippedAttachments: attachedIds.length - readable.length,
+      });
+
       const outcome = await answerWithDocuments(
         ai,
         {

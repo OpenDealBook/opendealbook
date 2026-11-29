@@ -21,7 +21,22 @@ import {
 const world = vi.hoisted(() => ({
   client: null as unknown as SupabaseClient,
   adminCrashes: 0,
+  draftCrashes: false,
 }));
+
+vi.mock('@odb/ai/server', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@odb/ai/server')>();
+  return {
+    ...original,
+    lenderAskDraft: (input: Parameters<typeof original.lenderAskDraft>[0]) => {
+      if (world.draftCrashes) {
+        world.draftCrashes = false;
+        throw new Error('The draft prompt could not be built');
+      }
+      return original.lenderAskDraft(input);
+    },
+  };
+});
 
 vi.mock('@odb/supabase/server', async (importOriginal) => {
   const original =
@@ -374,6 +389,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   vi.useRealTimers();
   world.client = team.user;
+  world.draftCrashes = false;
   provider.received.length = 0;
   provider.reply.status = 200;
   provider.reply.delayMs = 0;
@@ -1122,6 +1138,29 @@ describe('POST /api/ai/lender-ask-draft', () => {
       failure_reason: 'failed',
       body: null,
     });
+  });
+
+  it('ends the stream with a generic error and marks the draft failed when building the prompt crashes', async () => {
+    const askId = await lenderAsk();
+    world.draftCrashes = true;
+
+    const received = await events(await post({ askId }));
+
+    expect(received).toEqual([
+      {
+        event: 'error',
+        data: { error: 'Something went wrong', code: 'stream_failed' },
+      },
+    ]);
+    const [draft] = await draftsOf(askId);
+    const saved = await savedDraft(draft!.id);
+    expect(saved).toMatchObject({
+      status: 'failed',
+      failure_reason: 'failed',
+      body: null,
+    });
+    expect(saved.finished_at).not.toBeNull();
+    expect(provider.received).toEqual([]);
   });
 
   it('refuses a second draft of an ask while the same person has one running', async () => {

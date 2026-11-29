@@ -709,6 +709,46 @@ describe('POST /api/ai/deal-question', () => {
     });
   });
 
+  it('ends the stream with a generic error and marks the question failed when a read after the start crashes', async () => {
+    const threadId = await newThread();
+    let started = false;
+    world.client = Object.assign(Object.create(team.user), {
+      rpc: (name: string, args: unknown) => {
+        started ||= name === 'start_deal_ai_question';
+        return team.user.rpc(name, args as Record<string, unknown>);
+      },
+      from: (table: string) => {
+        if (started) {
+          throw new Error('The database is down');
+        }
+        return team.user.from(table);
+      },
+    });
+
+    const received = await events(
+      await post({ dealId, threadId, question: 'Revenue?' }),
+    );
+
+    expect(received).toEqual([
+      {
+        event: 'error',
+        data: { error: 'Something went wrong', code: 'stream_failed' },
+      },
+    ]);
+    const { data: question } = await team.admin
+      .from('deal_ai_question')
+      .select('status, answer, finished_at')
+      .eq('thread_id', threadId)
+      .single()
+      .throwOnError();
+    expect(question).toEqual({
+      status: 'failed',
+      answer: 'The question could not be answered',
+      finished_at: expect.any(String),
+    });
+    expect(provider.received).toEqual([]);
+  });
+
   it('ends the stream with an error when the outcome cannot be saved, leaving the question to expire', async () => {
     const threadId = await newThread();
     scripted(textTurn('Nothing found.'));

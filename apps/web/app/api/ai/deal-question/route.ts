@@ -186,35 +186,34 @@ export async function POST(request: Request) {
 
   const { question_id: questionId, thread_id: threadId } = started;
 
-  const [{ data: earlier }, { data: deal }] = await Promise.all([
-    client
-      .from('deal_ai_question')
-      .select('id, question, answer, parts')
-      .eq('thread_id', threadId)
-      .eq('status', 'answered')
-      .order('created_at')
-      .throwOnError(),
-    client
-      .from('deal')
-      .select('firm!inner(name)')
-      .eq('id', scope.dealId)
-      .single()
-      .throwOnError(),
-  ]);
-  const readable = new Set(
-    earlier.length === 0
-      ? []
-      : (
-          await client
-            .from('dr_document')
-            .select('id')
-            .eq('deal_id', scope.dealId)
-            .throwOnError()
-        ).data.map(({ id }) => id),
-  );
-
   return eventStream(
     async (send) => {
+      const [{ data: earlier }, { data: deal }] = await Promise.all([
+        client
+          .from('deal_ai_question')
+          .select('id, question, answer, parts')
+          .eq('thread_id', threadId)
+          .eq('status', 'answered')
+          .order('created_at')
+          .throwOnError(),
+        client
+          .from('deal')
+          .select('firm!inner(name)')
+          .eq('id', scope.dealId)
+          .single()
+          .throwOnError(),
+      ]);
+      const readable = new Set(
+        earlier.length === 0
+          ? []
+          : (
+              await client
+                .from('dr_document')
+                .select('id')
+                .eq('deal_id', scope.dealId)
+                .throwOnError()
+            ).data.map(({ id }) => id),
+      );
       const outcome = await answerWithDocuments(
         ai,
         {

@@ -648,6 +648,43 @@ describe('POST /api/ai/seller-answer-check', () => {
     expect(saved.finished_at).not.toBeNull();
   });
 
+  it('ends the stream with a generic error and marks the check failed when a read after the start crashes', async () => {
+    const { messageIds } = await sellerThread(team, roomId, [
+      ['seller', 'Revenue was 1.4 million.'],
+    ]);
+    let started = false;
+    world.client = Object.assign(Object.create(team.user), {
+      rpc: (name: string, args: unknown) => {
+        started ||= name === 'start_seller_answer_check';
+        return team.user.rpc(name, args as Record<string, unknown>);
+      },
+      from: (table: string) => {
+        if (started) {
+          throw new Error('The database is down');
+        }
+        return team.user.from(table);
+      },
+    });
+
+    const received = await events(await post({ messageId: messageIds[0] }));
+
+    expect(received).toEqual([
+      {
+        event: 'error',
+        data: { error: 'Something went wrong', code: 'stream_failed' },
+      },
+    ]);
+    const [check] = await checksOf(messageIds[0]!);
+    const saved = await savedCheck(check!.id);
+    expect(saved).toMatchObject({
+      status: 'failed',
+      failure_reason: 'failed',
+      overall: null,
+    });
+    expect(saved.finished_at).not.toBeNull();
+    expect(provider.received).toEqual([]);
+  });
+
   it('still closes the stream, without an unhandled rejection, when marking the crashed check fails', async () => {
     const { messageIds } = await sellerThread(team, roomId, [
       ['seller', 'Revenue was 1.4 million.'],
