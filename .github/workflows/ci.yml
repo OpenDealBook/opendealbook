@@ -4,10 +4,9 @@ name: ci
 # every PR targeting main, so regressions are caught before the image build.
 #
 # The e2e suite runs in e2e.yml. Package *.int.test.ts integration tests and the
-# pgTAP database tests are intentionally excluded here: they need a live Supabase
-# instance plus running services. Turbo's default `test` script already skips
-# *.int.test.ts, and e2e is filtered out below. Wiring those into CI behind a
-# Supabase service is a future enhancement.
+# pgTAP database tests need a live Supabase instance plus running services, so they
+# run in integration.yml. Turbo's default `test` script skips *.int.test.ts, and e2e
+# is filtered out below.
 
 on:
   push:

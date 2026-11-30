@@ -30,6 +30,10 @@
     "test": {
       "dependsOn": ["^topo"]
     },
+    "test:int": {
+      "dependsOn": ["^topo"],
+      "cache": false
+    },
     "clean": {
       "cache": false
     }
