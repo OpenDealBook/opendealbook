@@ -114,6 +114,9 @@ async function executeSigned(
 const discover = () =>
   new Request('https://opendealbook.com/api/novu?action=discover');
 
+// The first import transforms the whole route graph, which can outlast a test's timeout.
+await importRoute('test-novu-secret');
+
 describe('Novu bridge route', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
