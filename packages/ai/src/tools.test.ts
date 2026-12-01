@@ -1,9 +1,16 @@
+import { createClient } from '@supabase/supabase-js';
+
 import { describe, expect, it } from 'vitest';
 
+import type { Database } from '@odb/supabase';
+
+import { runRoomTool, type RoomToolContext } from './room-tools';
 import {
   answerTools,
   documentTools,
   runDocumentTool,
+  scopedToolSet,
+  type DocumentReads,
   type DocumentToolContext,
 } from './tools';
 
@@ -36,7 +43,13 @@ describe('document tool arguments', () => {
       'list_documents',
       {
         type: 'object',
-        properties: {},
+        properties: {
+          name: {
+            type: 'string',
+            description:
+              'List only documents whose name contains this text, ignoring case. Every character is literal. At most 200 characters.',
+          },
+        },
         required: [],
         additionalProperties: false,
       },
@@ -70,6 +83,27 @@ describe('document tool arguments', () => {
     ['list_documents', null, 'Arguments must be a JSON object.'],
     ['list_documents', { deal: 'x' }, 'Unknown argument "deal".'],
     ['list_documents', { constructor: 1 }, 'Unknown argument "constructor".'],
+    ['list_documents', { name: 7 }, 'Argument "name" must be a string.'],
+    [
+      'list_documents',
+      { name: '' },
+      'Argument "name" must be a name that is not blank.',
+    ],
+    [
+      'list_documents',
+      { name: '  ' },
+      'Argument "name" must be a name that is not blank.',
+    ],
+    [
+      'list_documents',
+      { name: 'cim\0.pdf' },
+      'Argument "name" must be a name without NUL characters.',
+    ],
+    [
+      'list_documents',
+      { name: 'n'.repeat(201) },
+      'Argument "name" must be at most 200 characters.',
+    ],
     [
       'search_past_answers',
       { query: 'q', toString: 'x' },
@@ -120,9 +154,51 @@ describe('document tool arguments', () => {
       { document_id: '00000000-0000-0000-0000-000000000001', sheet: 'P&L' },
       'Missing argument "a1_range".',
     ],
+    [
+      'search_documents',
+      { query: 'lease\0' },
+      'Argument "query" must be text without NUL characters.',
+    ],
+    [
+      'search_past_answers',
+      { query: 'lease\0' },
+      'Argument "query" must be text without NUL characters.',
+    ],
+    [
+      'read_sheet_range',
+      {
+        document_id: '00000000-0000-0000-0000-000000000001',
+        sheet: 'P&L\0',
+        a1_range: 'A1:C9',
+      },
+      'Argument "sheet" must be text without NUL characters.',
+    ],
+    [
+      'read_sheet_range',
+      {
+        document_id: '00000000-0000-0000-0000-000000000001',
+        sheet: 'P&L',
+        a1_range: 'A1\0',
+      },
+      'Argument "a1_range" must be text without NUL characters.',
+    ],
   ])('%s rejects %j', async (name, input, message) => {
     expect(await toolResultFor(name, input)).toEqual({
       content: message,
+      isError: true,
+      citations: [],
+    });
+  });
+
+  it('search_faq rejects a query that holds a NUL character', async () => {
+    expect(
+      await runRoomTool({} as RoomToolContext, {
+        id: 'call-0',
+        name: 'search_faq',
+        input: { query: 'lease\0' },
+      }),
+    ).toEqual({
+      content: 'Argument "query" must be text without NUL characters.',
       isError: true,
       citations: [],
     });
@@ -193,5 +269,117 @@ describe('show_document arguments', () => {
         input,
       }),
     ).toEqual({ content: message, isError: true, citations: [] });
+  });
+});
+
+describe('list_documents', () => {
+  const row = {
+    document_id: '00000000-0000-0000-0000-000000000001',
+    name: 'cim.pdf',
+    version: 1,
+    page_count: 4,
+    sheets: ['P&L'],
+  };
+
+  function listing(total: number, rows = [row]) {
+    const asked: unknown[] = [];
+    const reads = {
+      listDocuments: async (_context, args) => {
+        asked.push(args);
+        return { data: rows, count: total };
+      },
+    } as Partial<DocumentReads<null>> as DocumentReads<null>;
+    const { run } = scopedToolSet(reads);
+    return {
+      asked,
+      list: (input: unknown) =>
+        run(null, { id: 'call-0', name: 'list_documents', input }),
+    };
+  }
+
+  it('asks for the first 200 documents whose name matches the filter', async () => {
+    const { asked, list } = listing(1);
+
+    await list({ name: 'cim' });
+
+    expect(asked).toEqual([{ name: 'cim', limit: 200 }]);
+  });
+
+  it('trims the filter before measuring it', async () => {
+    const { asked, list } = listing(1);
+
+    await list({ name: ` ${'n'.repeat(200)} ` });
+
+    expect(asked).toEqual([{ name: 'n'.repeat(200), limit: 200 }]);
+  });
+
+  it('says which name no document contains', async () => {
+    const { list } = listing(0, []);
+
+    expect((await list({ name: ' lease ' })).content).toBe(
+      'No documents have a name containing "lease".',
+    );
+  });
+
+  it('says there are no documents when an unfiltered list is empty', async () => {
+    const { list } = listing(0, []);
+
+    expect((await list({})).content).toBe('No documents.');
+  });
+
+  it('says how many documents match and how to find the rest when a filtered list is cut', async () => {
+    const { list } = listing(2);
+
+    expect((await list({ name: 'cim' })).content.split('\n').at(-1)).toBe(
+      'Showing the first 1 of 2 matching documents by name. Use a longer name or search_documents to find the others.',
+    );
+  });
+
+  it('asks for the first 200 documents of any name without a filter', async () => {
+    const { asked, list } = listing(1);
+
+    await list({});
+
+    expect(asked).toEqual([{ limit: 200 }]);
+  });
+
+  it('says how many documents there are and how to find the rest when the list is cut', async () => {
+    const { list } = listing(2);
+
+    expect((await list({})).content.split('\n')).toEqual([
+      'cim.pdf v1, document 00000000-0000-0000-0000-000000000001, sheets: P&L',
+      'Showing the first 1 of 2 documents by name. Filter by name or use search_documents to find the others.',
+    ]);
+  });
+
+  it('gives no hint when the list is whole', async () => {
+    const { list } = listing(1);
+
+    expect((await list({})).content).toBe(
+      'cim.pdf v1, document 00000000-0000-0000-0000-000000000001, sheets: P&L',
+    );
+  });
+
+  it.each([
+    ['deal', runDocumentTool],
+    ['room', runRoomTool],
+  ])('requests %s documents in name then id order', async (_scope, run) => {
+    const orders: (string | null)[] = [];
+    const client = createClient<Database>('http://localhost', 'key', {
+      auth: { persistSession: false },
+      global: {
+        fetch: async (url) => {
+          orders.push(new URL(String(url)).searchParams.get('order'));
+          return Response.json([], { headers: { 'content-range': '*/0' } });
+        },
+      },
+    });
+
+    await run(
+      { client, dealId: 'deal', roomId: 'room' },
+      { id: 'call-0', name: 'list_documents', input: {} },
+    );
+
+    expect(orders).toEqual(['name.asc,document_id.asc']);
   });
 });

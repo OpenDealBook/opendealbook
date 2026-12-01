@@ -7,6 +7,7 @@ import type { Database } from '@odb/supabase';
 import {
   documentTool,
   type DocumentReads,
+  literalPattern,
   scopedToolSet,
   stringArg,
   ToolError,
@@ -72,12 +73,14 @@ const roomReads: DocumentReads<RoomToolContext> = {
         .rpc('read_room_sheet_range', { room_id: roomId, ...args })
         .throwOnError()
     ).data,
-  listDocuments: async ({ client, roomId }) =>
-    (
-      await client
-        .rpc('list_room_documents', { room_id: roomId })
-        .throwOnError()
-    ).data,
+  listDocuments: async ({ client, roomId }, { name = '', limit }) =>
+    await client
+      .rpc('list_room_documents', { room_id: roomId }, { count: 'exact' })
+      .regexIMatch('name', literalPattern(name))
+      .order('name')
+      .order('document_id')
+      .limit(limit)
+      .throwOnError(),
 };
 
 const searchFaq = documentTool({

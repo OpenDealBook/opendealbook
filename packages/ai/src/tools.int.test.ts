@@ -141,6 +141,7 @@ async function addAnswer(
   status: 'answered' | 'failed',
   answer: string | null,
   citations: unknown[] = [],
+  parts: unknown[] = [],
 ) {
   const { data: thread } = await admin
     .from('deal_ai_thread')
@@ -157,6 +158,7 @@ async function addAnswer(
       answer,
       status,
       citations,
+      parts,
       finished_at: new Date().toISOString(),
     })
     .throwOnError();
@@ -550,6 +552,129 @@ describe('runDocumentTool (integration)', () => {
     expect(result).toEqual({ content: 'No earlier answers.', citations: [] });
   });
 
+  it('drops the note on a past answer card whose document was removed', async () => {
+    const removedDocumentId = crypto.randomUUID();
+    const folder = await addFolder(owner.admin, dealId);
+    await appendDealEvent(owner.admin, {
+      dealId,
+      aggregateType: 'dr_document',
+      aggregateId: removedDocumentId,
+      eventType: 'dr_document.added',
+      payload: {
+        folder_id: folder,
+        name: 'old-lease.pdf',
+        storage_path: `deal/${dealId}/${removedDocumentId}`,
+        version: 1,
+      },
+    });
+    await appendDealEvent(owner.admin, {
+      dealId,
+      aggregateType: 'dr_document',
+      aggregateId: removedDocumentId,
+      eventType: 'dr_document.removed',
+    });
+    await addAnswer(
+      owner.admin,
+      dealId,
+      'What did the renewal change?',
+      'answered',
+      'See the old lease.',
+      [],
+      [
+        {
+          id: 1,
+          kind: 'document',
+          v: 1,
+          documentId: removedDocumentId,
+          documentName: 'old-lease.pdf',
+          version: 1,
+          note: 'The lease before renewal.',
+        },
+      ],
+    );
+
+    const result = await runDocumentTool(
+      asUser(owner),
+      call('search_past_answers', { query: 'renewal' }),
+    );
+
+    expect(result.content).toContain(
+      'Answer: See the old lease.\nDocument: old-lease.pdf\n',
+    );
+  });
+
+  it('drops the note on a past answer card whose document is in another deal', async () => {
+    await addAnswer(
+      owner.admin,
+      dealId,
+      'Who holds the easement?',
+      'answered',
+      'See the survey.',
+      [],
+      [
+        {
+          id: 1,
+          kind: 'document',
+          v: 1,
+          documentId: elsewhere,
+          documentName: 'elsewhere.pdf',
+          version: 1,
+          note: 'The easement map.',
+        },
+      ],
+    );
+
+    const result = await runDocumentTool(
+      asUser(owner),
+      call('search_past_answers', { query: 'easement' }),
+    );
+
+    expect(result.content).toContain(
+      'Answer: See the survey.\nDocument: elsewhere.pdf\n',
+    );
+  });
+
+  it('drops a past answer card whose document id is not a uuid and keeps the rest', async () => {
+    await addAnswer(
+      owner.admin,
+      dealId,
+      'Who insures the fleet?',
+      'answered',
+      'See the policy.',
+      [],
+      [
+        {
+          id: 1,
+          kind: 'document',
+          v: 1,
+          documentId: 'doc-1',
+          documentName: 'policy.pdf',
+          version: 1,
+          note: 'The policy limits.',
+        },
+        {
+          id: 2,
+          kind: 'document',
+          v: 1,
+          documentId: cimV2,
+          documentName: 'cim.pdf',
+          version: 1,
+          note: 'The fleet list.',
+        },
+      ],
+    );
+
+    const result = await runDocumentTool(
+      asUser(owner),
+      call('search_past_answers', { query: 'fleet' }),
+    );
+
+    expect(result.content).toContain(
+      'Answer: See the policy.\nDocument: cim.pdf. The fleet list.\n',
+    );
+    expect(result.content).not.toContain('policy.pdf');
+  });
+
   it('says so when no past answer matches', async () => {
     const result = await runDocumentTool(
       asUser(owner),
@@ -641,5 +766,218 @@ describe('runDocumentTool (integration)', () => {
     expect(result.isError).toBe(true);
     expect(result.content.length).toBeGreaterThan(0);
     expect(result.citations).toEqual([]);
+  });
+});
+
+const capTable = 'Cap_Table 5%*1.2 (Draft) [A], "B" {2}+?^$|\\d.pdf';
+const namedDocuments = [
+  capTable,
+  'CapXTable 5%*1.2 (Draft) [A], "B" {2}+?^$|\\d.pdf',
+  'Cap_Table 5ZZ*1.2 (Draft) [A], "B" {2}+?^$|\\d.pdf',
+  'Cap_Table 5%ZZ1.2 (Draft) [A], "B" {2}+?^$|\\d.pdf',
+  'Cap_Table 5%*1x2 (Draft) [A], "B" {2}+?^$|\\d.pdf',
+  'Cap_Table 5%*1.2 Draft [A], "B" {2}+?^$|\\d.pdf',
+  'Site Zoning Permit.pdf',
+].map((name) => ({ id: crypto.randomUUID(), name }));
+
+describe('runDocumentTool on a deal past the 1000 row read cap (integration)', () => {
+  let bigDealId: string;
+  let documentIdPastCap: string;
+
+  beforeAll(async () => {
+    const admin = owner.admin;
+    bigDealId = await seedDeal(admin, owner.accountId, owner.userId, {
+      description: 'Big deal',
+    });
+    const folder = await addFolder(admin, bigDealId);
+    const ids = Array.from({ length: 1001 }, () => crypto.randomUUID());
+    for (let start = 0; start < ids.length; start += 50) {
+      await Promise.all(
+        ids.slice(start, start + 50).map((id, offset) =>
+          appendDealEvent(admin, {
+            dealId: bigDealId,
+            aggregateType: 'dr_document',
+            aggregateId: id,
+            eventType: 'dr_document.added',
+            payload: {
+              folder_id: folder,
+              name: `doc-${String(start + offset + 1).padStart(4, '0')}.pdf`,
+              storage_path: `deal/${bigDealId}/${id}`,
+              version: 1,
+            },
+          }),
+        ),
+      );
+    }
+    await admin
+      .from('document_segment')
+      .insert(
+        ids.map((id) => ({
+          account_id: owner.accountId,
+          deal_id: bigDealId,
+          dr_document_id: id,
+          document_version: 1,
+          segment_index: 0,
+          kind: 'page' as const,
+          page_from: 1,
+          page_to: 1,
+          text: 'Boilerplate page.',
+          from_ocr: false,
+          content_hash: `${id}-0`,
+        })),
+      )
+      .throwOnError();
+    const { data: capped } = await owner.user
+      .from('dr_document')
+      .select('id')
+      .eq('deal_id', bigDealId)
+      .throwOnError();
+    const returnedIds = new Set(capped.map(({ id }: { id: string }) => id));
+    documentIdPastCap = ids.find((id) => !returnedIds.has(id))!;
+    const { data: thread } = await admin
+      .from('deal_ai_thread')
+      .insert({ deal_id: bigDealId })
+      .select('id')
+      .single()
+      .throwOnError();
+    await admin
+      .from('deal_ai_question')
+      .insert({
+        thread_id: thread.id,
+        deal_id: bigDealId,
+        question: 'Where is the escrow schedule?',
+        answer: 'See the schedule.',
+        status: 'answered',
+        finished_at: new Date().toISOString(),
+        parts: [
+          {
+            id: 1,
+            kind: 'document',
+            v: 1,
+            documentId: documentIdPastCap,
+            documentName: 'escrow.pdf',
+            version: 1,
+            note: 'The escrow table.',
+          },
+        ],
+      })
+      .throwOnError();
+  }, 120_000);
+
+  const bigDealContext = () => ({
+    client: owner.user as SupabaseClient<Database>,
+    dealId: bigDealId,
+  });
+
+  it('keeps the note on a past answer card whose document lies past the first 1000 rows', async () => {
+    const result = await runDocumentTool(
+      bigDealContext(),
+      call('search_past_answers', { query: 'escrow' }),
+    );
+
+    expect(result.content).toContain('Document: escrow.pdf. The escrow table.');
+  });
+
+  it('lists the first 200 documents by name with the total and a hint to search for the rest', async () => {
+    const result = await runDocumentTool(
+      bigDealContext(),
+      call('list_documents', {}),
+    );
+    const lines = result.content.split('\n');
+
+    expect(lines.filter((line) => line.startsWith('doc-'))).toHaveLength(200);
+    expect(lines[0]).toMatch(/^doc-0001\.pdf v1, /);
+    expect(lines[199]).toMatch(/^doc-0200\.pdf v1, /);
+    expect(lines.at(-1)).toBe(
+      'Showing the first 200 of 1001 documents by name. Filter by name or use search_documents to find the others.',
+    );
+  });
+
+  it('finds a document past the first 200 by its full name', async () => {
+    const result = await runDocumentTool(
+      bigDealContext(),
+      call('list_documents', { name: 'doc-1001.pdf' }),
+    );
+
+    expect(result.content).toMatch(/^doc-1001\.pdf v1, document \S+, 1 pages$/);
+  });
+
+  it('lists the first 200 matching documents with how many match', async () => {
+    const { content } = await runDocumentTool(
+      bigDealContext(),
+      call('list_documents', { name: 'doc-0' }),
+    );
+    const lines = content.split('\n');
+
+    expect(lines).toHaveLength(201);
+    expect(lines[200]).toBe(
+      'Showing the first 200 of 999 matching documents by name. Use a longer name or search_documents to find the others.',
+    );
+  });
+});
+
+describe('runDocumentTool listing documents by name (integration)', () => {
+  beforeAll(async () => {
+    const folder = await addFolder(owner.admin, dealId);
+    for (const { id, name } of namedDocuments) {
+      await appendDealEvent(owner.admin, {
+        dealId,
+        aggregateType: 'dr_document',
+        aggregateId: id,
+        eventType: 'dr_document.added',
+        payload: {
+          folder_id: folder,
+          name,
+          storage_path: `deal/${dealId}/${id}`,
+          version: 1,
+        },
+      });
+    }
+    await owner.admin
+      .from('document_segment')
+      .insert(
+        namedDocuments.map(({ id }) => ({
+          account_id: owner.accountId,
+          deal_id: dealId,
+          dr_document_id: id,
+          document_version: 1,
+          segment_index: 0,
+          kind: 'page' as const,
+          page_from: 1,
+          page_to: 1,
+          text: 'Boilerplate page.',
+          from_ocr: false,
+          content_hash: `${id}-0`,
+        })),
+      )
+      .throwOnError();
+  });
+
+  const list = (input: unknown) =>
+    runDocumentTool(asUser(owner), call('list_documents', input));
+
+  it('takes every special character in a name filter literally at once', async () => {
+    const { content } = await list({ name: capTable });
+
+    expect(content.startsWith(`${capTable} v1, document `)).toBe(true);
+    expect(content.split('\n')).toHaveLength(1);
+  });
+
+  it.each([
+    ['in another case', 'site zoning PERMIT'],
+    ['in the middle of the name', 'Zoning'],
+    ['with spaces around it', '  Zoning  '],
+  ])('finds a document by name text %s', async (_, name) => {
+    const { content } = await list({ name });
+
+    expect(content).toMatch(
+      /^Site Zoning Permit\.pdf v1, document \S+, 1 pages$/,
+    );
+  });
+
+  it('says which name no document contains', async () => {
+    const { content } = await list({ name: 'Zoning Z' });
+
+    expect(content).toBe('No documents have a name containing "Zoning Z".');
   });
 });

@@ -478,3 +478,127 @@ describe('runRoomTool (integration)', () => {
     });
   });
 });
+
+const capTable = 'Cap_Table 5%*1.2 (Draft) [A], "B" {2}+?^$|\\d.pdf';
+const namedDocuments = [
+  capTable,
+  'CapXTable 5%*1.2 (Draft) [A], "B" {2}+?^$|\\d.pdf',
+  'Cap_Table 5ZZ*1.2 (Draft) [A], "B" {2}+?^$|\\d.pdf',
+  'Cap_Table 5%ZZ1.2 (Draft) [A], "B" {2}+?^$|\\d.pdf',
+  'Cap_Table 5%*1x2 (Draft) [A], "B" {2}+?^$|\\d.pdf',
+  'Cap_Table 5%*1.2 Draft [A], "B" {2}+?^$|\\d.pdf',
+  'Site Zoning Permit.pdf',
+].map((name) => ({ id: crypto.randomUUID(), name }));
+
+const listRoomB = (input: unknown) =>
+  runRoomTool(
+    { client: owner.user as SupabaseClient<Database>, roomId: roomB },
+    call('list_documents', input),
+  );
+
+describe('runRoomTool on a room showing more than 200 documents (integration)', () => {
+  beforeAll(async () => {
+    const { data: room } = await owner.admin
+      .from('lender_room')
+      .select('private_folder_id')
+      .eq('id', roomB)
+      .single()
+      .throwOnError();
+    const documents = [
+      ...Array.from({ length: 201 }, (_, index) => ({
+        id: crypto.randomUUID(),
+        name: `aaa-${String(index + 1).padStart(4, '0')}.pdf`,
+      })),
+      ...namedDocuments,
+    ];
+    for (let start = 0; start < documents.length; start += 50) {
+      await Promise.all(
+        documents.slice(start, start + 50).map(({ id, name }) =>
+          appendDealEvent(owner.admin, {
+            dealId,
+            aggregateType: 'dr_document',
+            aggregateId: id,
+            eventType: 'dr_document.added',
+            payload: {
+              folder_id: room.private_folder_id,
+              name,
+              storage_path: `deal/${dealId}/${id}`,
+              version: 1,
+            },
+          }),
+        ),
+      );
+    }
+    await owner.admin
+      .from('document_segment')
+      .insert(
+        documents.map(({ id }) => ({
+          account_id: owner.accountId,
+          deal_id: dealId,
+          dr_document_id: id,
+          document_version: 1,
+          segment_index: 0,
+          kind: 'page' as const,
+          page_from: 1,
+          page_to: 1,
+          text: 'Boilerplate page.',
+          from_ocr: false,
+          content_hash: `${id}-0`,
+        })),
+      )
+      .throwOnError();
+  }, 60_000);
+
+  it('lists the first 200 documents by name with the total and a hint to search for the rest', async () => {
+    const result = await listRoomB({});
+    const lines = result.content.split('\n');
+
+    expect(lines).toHaveLength(201);
+    expect(lines[0]).toMatch(/^aaa-0001\.pdf v1, /);
+    expect(lines[199]).toMatch(/^aaa-0200\.pdf v1, /);
+    expect(lines[200]).toBe(
+      'Showing the first 200 of 213 documents by name. Filter by name or use search_documents to find the others.',
+    );
+  });
+
+  it('finds a document past the first 200 by its full name', async () => {
+    const result = await listRoomB({ name: 'aaa-0201.pdf' });
+
+    expect(result.content).toMatch(/^aaa-0201\.pdf v1, document \S+, 1 pages$/);
+  });
+
+  it('lists the first 200 matching documents with how many match', async () => {
+    const { content } = await listRoomB({ name: 'aaa-' });
+    const lines = content.split('\n');
+
+    expect(lines).toHaveLength(201);
+    expect(lines[200]).toBe(
+      'Showing the first 200 of 201 matching documents by name. Use a longer name or search_documents to find the others.',
+    );
+  });
+
+  it('takes every special character in a name filter literally at once', async () => {
+    const { content } = await listRoomB({ name: capTable });
+
+    expect(content.startsWith(`${capTable} v1, document `)).toBe(true);
+    expect(content.split('\n')).toHaveLength(1);
+  });
+
+  it.each([
+    ['in another case', 'site zoning PERMIT'],
+    ['in the middle of the name', 'Zoning'],
+    ['with spaces around it', '  Zoning  '],
+  ])('finds a document by name text %s', async (_, name) => {
+    const { content } = await listRoomB({ name });
+
+    expect(content).toMatch(
+      /^Site Zoning Permit\.pdf v1, document \S+, 1 pages$/,
+    );
+  });
+
+  it('says which name no document contains', async () => {
+    const { content } = await listRoomB({ name: 'Zoning Z' });
+
+    expect(content).toBe('No documents have a name containing "Zoning Z".');
+  });
+});

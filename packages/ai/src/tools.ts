@@ -44,7 +44,10 @@ export interface DocumentReads<C> {
     context: C,
     args: { document_id: string; sheet: string; a1_range: string },
   ) => Promise<Rows<'read_sheet_range'>>;
-  listDocuments: (context: C) => Promise<Rows<'list_documents'>>;
+  listDocuments: (
+    context: C,
+    args: { name?: string; limit: number },
+  ) => Promise<{ data: Rows<'list_documents'>; count: number | null }>;
 }
 
 type ToolMessage = Extract<ConversationMessage, { role: 'tool' }>;
@@ -58,8 +61,12 @@ export class ToolError extends Error {}
 
 const A1_RANGE = /^\$?[A-Z]+\$?[0-9]+(?::\$?[A-Z]+\$?[0-9]+)?$/i;
 
+const hasNoNul = (text: string) => !text.includes('\0');
 export const stringArg = (description: string) =>
-  z.string({ error: 'a string' }).describe(description);
+  z
+    .string({ error: 'a string' })
+    .refine(hasNoNul, { error: 'text without NUL characters' })
+    .describe(description);
 const integerArg = (noun: string, description: string) =>
   z.int({ error: noun }).describe(description);
 
@@ -120,6 +127,12 @@ export function documentTool<C, A extends z.ZodObject>(tool: {
     },
   };
 }
+
+const MOST_LISTED_DOCUMENTS = 200;
+const MOST_NAME_FILTER_CHARACTERS = 200;
+// Postgres reads a regex after this prefix as literal text. ILIKE cannot serve
+// here: PostgREST turns every * in its pattern into %.
+export const literalPattern = (text: string) => `***=${text}`;
 
 const OCR_MARK = '(OCR text, lower confidence)';
 const PAST_ANSWERS_ARE_NOT_SOURCES =
@@ -289,9 +302,30 @@ function readTools<C>(reads: DocumentReads<C>) {
     documentTool({
       name: 'list_documents',
       description: `List the latest version of each document in the ${reads.scope} that has text, with its id, page count or sheets.`,
-      args: z.strictObject({}),
-      run: async (context: C) => {
-        const data = await reads.listDocuments(context);
+      args: z.strictObject({
+        name: z
+          .string({ error: 'a string' })
+          .trim()
+          .min(1, { error: 'a name that is not blank' })
+          .max(MOST_NAME_FILTER_CHARACTERS, {
+            error: `at most ${MOST_NAME_FILTER_CHARACTERS} characters`,
+          })
+          .refine(hasNoNul, {
+            error: 'a name without NUL characters',
+          })
+          .describe(
+            `List only documents whose name contains this text, ignoring case. Every character is literal. At most ${MOST_NAME_FILTER_CHARACTERS} characters.`,
+          )
+          .optional(),
+      }),
+      run: async (context: C, args) => {
+        const { data, count } = await reads.listDocuments(context, {
+          ...args,
+          limit: MOST_LISTED_DOCUMENTS,
+        });
+        if (count === null) {
+          throw new Error('Listing documents returned no count.');
+        }
         const lines = data.map((row) => {
           const extent =
             row.sheets === null
@@ -299,8 +333,19 @@ function readTools<C>(reads: DocumentReads<C>) {
               : `sheets: ${row.sheets.join(', ')}`;
           return `${row.name} v${row.version}, document ${row.document_id}, ${extent}`;
         });
+        if (count > data.length) {
+          lines.push(
+            args.name === undefined
+              ? `Showing the first ${data.length} of ${count} documents by name. Filter by name or use search_documents to find the others.`
+              : `Showing the first ${data.length} of ${count} matching documents by name. Use a longer name or search_documents to find the others.`,
+          );
+        }
+        const emptyMessage =
+          args.name === undefined
+            ? 'No documents.'
+            : `No documents have a name containing "${args.name}".`;
         return {
-          content: lines.length === 0 ? 'No documents.' : lines.join('\n'),
+          content: lines.length === 0 ? emptyMessage : lines.join('\n'),
           citations: [],
         };
       },
@@ -361,9 +406,14 @@ const dealReads: DocumentReads<DocumentToolContext> = {
     ).data,
   readSheetRange: async ({ client }, args) =>
     (await client.rpc('read_sheet_range', args).throwOnError()).data,
-  listDocuments: async ({ client, dealId }) =>
-    (await client.rpc('list_documents', { deal_id: dealId }).throwOnError())
-      .data,
+  listDocuments: async ({ client, dealId }, { name = '', limit }) =>
+    await client
+      .rpc('list_documents', { deal_id: dealId }, { count: 'exact' })
+      .regexIMatch('name', literalPattern(name))
+      .order('name')
+      .order('document_id')
+      .limit(limit)
+      .throwOnError(),
 };
 
 const searchPastAnswers = documentTool({
@@ -383,24 +433,28 @@ const searchPastAnswers = documentTool({
     if (data.length === 0) {
       return { content: 'No earlier answers.', citations: [] };
     }
+    const hits = data.map((hit) => ({
+      ...hit,
+      parts: parseStoredParts(hit.parts, hit.question_id),
+    }));
     const { data: documents } = await client
       .from('dr_document')
       .select('id')
       .eq('deal_id', dealId)
+      .in(
+        'id',
+        hits.flatMap(({ parts }) => parts.map((part) => part.documentId)),
+      )
       .throwOnError();
     const readable = new Set(documents.map(({ id }) => id));
-    const answers = data.map((hit) => {
+    const answers = hits.map((hit) => {
       const ocrLabels = parseStoredCitations(hit.citations, hit.question_id)
         .filter((citation) => citation.fromOcr)
         .map(citationLabel);
       const answer = ocrLabels.reduce(
         (text, label) =>
           text.replaceAll(`[${label}]`, `[${label}] ${OCR_MARK}`),
-        withPartsText(
-          hit.answer,
-          parseStoredParts(hit.parts, hit.question_id),
-          readable,
-        ),
+        withPartsText(hit.answer, hit.parts, readable),
       );
       return `Question (asked ${hit.asked_at.slice(0, 10)}): ${hit.question}\nAnswer: ${answer}`;
     });

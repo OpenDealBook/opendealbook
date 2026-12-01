@@ -632,7 +632,7 @@ describe('DealAskPanel', () => {
               id: 1,
               kind: 'document',
               v: 1,
-              documentId: 'doc-cim',
+              documentId: '3f2b8c1e-5d47-4a90-9b6e-7c1d2e8f4a05',
               documentName: 'cim.pdf',
               version: 2,
               page: 4,

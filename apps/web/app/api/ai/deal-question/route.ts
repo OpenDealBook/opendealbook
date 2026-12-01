@@ -203,17 +203,22 @@ export async function POST(request: Request) {
           .single()
           .throwOnError(),
       ]);
-      const readable = new Set(
-        earlier.length === 0
-          ? []
-          : (
-              await client
-                .from('dr_document')
-                .select('id')
-                .eq('deal_id', scope.dealId)
-                .throwOnError()
-            ).data.map(({ id }) => id),
-      );
+      const earlierWithParts = earlier.map((earlierQuestion) => ({
+        ...earlierQuestion,
+        parts: parseStoredParts(earlierQuestion.parts, earlierQuestion.id),
+      }));
+      const { data: readableDocuments } = await client
+        .from('dr_document')
+        .select('id')
+        .eq('deal_id', scope.dealId)
+        .in(
+          'id',
+          earlierWithParts.flatMap(({ parts }) =>
+            parts.map((part) => part.documentId),
+          ),
+        )
+        .throwOnError();
+      const readable = new Set(readableDocuments.map(({ id }) => id));
       const outcome = await answerWithDocuments(
         ai,
         {
@@ -222,11 +227,11 @@ export async function POST(request: Request) {
           askedBy: user.id,
           subject: { kind: 'question', id: questionId },
           question: asked,
-          earlier: earlier.map((earlierQuestion) => ({
+          earlier: earlierWithParts.map((earlierQuestion) => ({
             question: earlierQuestion.question,
             answer: withPartsText(
               earlierQuestion.answer!,
-              parseStoredParts(earlierQuestion.parts, earlierQuestion.id),
+              earlierQuestion.parts,
               readable,
             ),
           })),

@@ -4,7 +4,7 @@ const documentPart = z.object({
   id: z.int(),
   kind: z.literal('document'),
   v: z.literal(1),
-  documentId: z.string(),
+  documentId: z.guid().toLowerCase(),
   documentName: z.string(),
   version: z.int(),
   page: z.int().optional(),

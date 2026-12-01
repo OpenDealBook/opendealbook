@@ -450,6 +450,260 @@ describe('POST /api/ai/deal-question', () => {
     ]);
   });
 
+  it('shows a follow-up the note on an earlier card whose document lies past the first 1000 rows', async () => {
+    const bigDeal = await seedDeal(team.admin, team.accountId, team.userId, {
+      description: 'Delta Roofing',
+    });
+    const { data: folder } = await team.admin
+      .from('dr_folder')
+      .insert({
+        account_id: team.accountId,
+        deal_id: bigDeal,
+        name: 'Diligence',
+      })
+      .select('id')
+      .single()
+      .throwOnError();
+    const ids = Array.from({ length: 1001 }, () => crypto.randomUUID());
+    for (let start = 0; start < ids.length; start += 50) {
+      await Promise.all(
+        ids.slice(start, start + 50).map((id, offset) =>
+          appendDealEvent(team.admin, {
+            dealId: bigDeal,
+            aggregateType: 'dr_document',
+            aggregateId: id,
+            eventType: 'dr_document.added',
+            payload: {
+              folder_id: folder.id,
+              name: `doc-${start + offset + 1}.pdf`,
+              storage_path: `deal/${bigDeal}/${id}`,
+              version: 1,
+            },
+          }),
+        ),
+      );
+    }
+    const { data: capped } = await team.user
+      .from('dr_document')
+      .select('id')
+      .eq('deal_id', bigDeal)
+      .throwOnError();
+    const returnedIds = new Set(capped.map(({ id }: { id: string }) => id));
+    const documentIdPastCap = ids.find((id) => !returnedIds.has(id))!;
+    const { data: thread } = await team.admin
+      .from('deal_ai_thread')
+      .insert({ deal_id: bigDeal })
+      .select('id')
+      .single()
+      .throwOnError();
+    await team.admin
+      .from('deal_ai_question')
+      .insert({
+        thread_id: thread.id,
+        deal_id: bigDeal,
+        asked_by: team.userId,
+        question: 'Where is the escrow schedule?',
+        answer: 'See the schedule.',
+        status: 'answered',
+        finished_at: new Date().toISOString(),
+        parts: [
+          {
+            id: 1,
+            kind: 'document',
+            v: 1,
+            documentId: documentIdPastCap,
+            documentName: 'escrow.pdf',
+            version: 1,
+            note: 'The escrow table.',
+          },
+        ],
+      })
+      .throwOnError();
+    scripted(textTurn('Nothing found.'));
+
+    await events(
+      await post({
+        dealId: bigDeal,
+        threadId: thread.id,
+        question: 'And fees?',
+      }),
+    );
+
+    expect(sentMessages(provider.received[0]!)[2]).toMatchObject({
+      role: 'assistant',
+      content: 'See the schedule.\nDocument: escrow.pdf. The escrow table.',
+    });
+  }, 120_000);
+
+  it('shows a follow-up an earlier card on a removed document without its note', async () => {
+    const removedDocumentId = crypto.randomUUID();
+    const { data: folder } = await team.admin
+      .from('dr_folder')
+      .select('id')
+      .eq('deal_id', dealId)
+      .limit(1)
+      .single()
+      .throwOnError();
+    await appendDealEvent(team.admin, {
+      dealId,
+      aggregateType: 'dr_document',
+      aggregateId: removedDocumentId,
+      eventType: 'dr_document.added',
+      payload: {
+        folder_id: folder.id,
+        name: 'old-lease.pdf',
+        storage_path: `deal/${dealId}/${removedDocumentId}`,
+        version: 1,
+      },
+    });
+    await appendDealEvent(team.admin, {
+      dealId,
+      aggregateType: 'dr_document',
+      aggregateId: removedDocumentId,
+      eventType: 'dr_document.removed',
+    });
+    const threadId = await newThread();
+    await team.admin
+      .from('deal_ai_question')
+      .insert({
+        thread_id: threadId,
+        deal_id: dealId,
+        asked_by: team.userId,
+        question: 'What did the renewal change?',
+        answer: 'See the old lease.',
+        status: 'answered',
+        finished_at: new Date().toISOString(),
+        parts: [
+          {
+            id: 1,
+            kind: 'document',
+            v: 1,
+            documentId: removedDocumentId,
+            documentName: 'old-lease.pdf',
+            version: 1,
+            note: 'The lease before renewal.',
+          },
+        ],
+      })
+      .throwOnError();
+    scripted(textTurn('Nothing found.'));
+
+    await events(await post({ dealId, threadId, question: 'And the rent?' }));
+
+    expect(sentMessages(provider.received[0]!)[2]).toMatchObject({
+      role: 'assistant',
+      content: 'See the old lease.\nDocument: old-lease.pdf',
+    });
+  });
+
+  it("shows a follow-up an earlier card on another deal's document without its note", async () => {
+    const otherDeal = await seedDeal(team.admin, team.accountId, team.userId, {
+      description: 'Echo Paving',
+    });
+    const { data: folder } = await team.admin
+      .from('dr_folder')
+      .insert({
+        account_id: team.accountId,
+        deal_id: otherDeal,
+        name: 'Diligence',
+      })
+      .select('id')
+      .single()
+      .throwOnError();
+    const otherDealDocumentId = crypto.randomUUID();
+    await appendDealEvent(team.admin, {
+      dealId: otherDeal,
+      aggregateType: 'dr_document',
+      aggregateId: otherDealDocumentId,
+      eventType: 'dr_document.added',
+      payload: {
+        folder_id: folder.id,
+        name: 'elsewhere.pdf',
+        storage_path: `deal/${otherDeal}/${otherDealDocumentId}`,
+        version: 1,
+      },
+    });
+    const threadId = await newThread();
+    await team.admin
+      .from('deal_ai_question')
+      .insert({
+        thread_id: threadId,
+        deal_id: dealId,
+        asked_by: team.userId,
+        question: 'Who holds the easement?',
+        answer: 'See the survey.',
+        status: 'answered',
+        finished_at: new Date().toISOString(),
+        parts: [
+          {
+            id: 1,
+            kind: 'document',
+            v: 1,
+            documentId: otherDealDocumentId,
+            documentName: 'elsewhere.pdf',
+            version: 1,
+            note: 'The easement map.',
+          },
+        ],
+      })
+      .throwOnError();
+    scripted(textTurn('Nothing found.'));
+
+    await events(await post({ dealId, threadId, question: 'And access?' }));
+
+    expect(sentMessages(provider.received[0]!)[2]).toMatchObject({
+      role: 'assistant',
+      content: 'See the survey.\nDocument: elsewhere.pdf',
+    });
+  });
+
+  it('answers a follow-up whose earlier answer holds a card with a document id that is not a uuid, without that card', async () => {
+    const threadId = await newThread();
+    await team.admin
+      .from('deal_ai_question')
+      .insert({
+        thread_id: threadId,
+        deal_id: dealId,
+        asked_by: team.userId,
+        question: 'Who insures the fleet?',
+        answer: 'See the policy.',
+        status: 'answered',
+        finished_at: new Date().toISOString(),
+        parts: [
+          {
+            id: 1,
+            kind: 'document',
+            v: 1,
+            documentId: 'doc-1',
+            documentName: 'policy.pdf',
+            version: 1,
+            note: 'The policy limits.',
+          },
+          {
+            id: 2,
+            kind: 'document',
+            v: 1,
+            documentId: cim,
+            documentName: 'cim.pdf',
+            version: 1,
+            note: 'The fleet list.',
+          },
+        ],
+      })
+      .throwOnError();
+    scripted(textTurn('Nothing found.'));
+
+    const [done] = await events(
+      await post({ dealId, threadId, question: 'And the vans?' }),
+    );
+
+    expect(done!.event).toBe('done');
+    expect(sentMessages(provider.received[0]!)[2]).toMatchObject({
+      role: 'assistant',
+      content: 'See the policy.\nDocument: cim.pdf. The fleet list.',
+    });
+  });
+
   it('saves a failed question with its reason as the answer', async () => {
     scripted(textTurn(''));
 
