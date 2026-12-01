@@ -2,7 +2,7 @@ import { faker } from '@faker-js/faker';
 import { expect, type Page } from '@playwright/test';
 
 import type { Cleanup } from './cleanup';
-import { countMessages, firstLink, waitForMessage } from './mail';
+import { firstLink, matchingMessages, waitForMessage } from './mail';
 
 import { randomBytes } from 'node:crypto';
 
@@ -16,6 +16,11 @@ export function newCredentials(): TestUser {
     email: `${faker.internet.username().toLowerCase()}.${randomBytes(6).toString('hex')}@opendealbook.test`,
     password: 'password-test-1234',
   };
+}
+
+async function confirmationReceiptTimes(email: string) {
+  const sent = await matchingMessages(email, /confirm/i);
+  return sent.map((message) => message.Created);
 }
 
 export function createAuth(cleanup: Cleanup) {
@@ -35,14 +40,23 @@ export function createAuth(cleanup: Cleanup) {
         to: user.email,
         subject: /confirm/i,
       });
-      await page.goto(firstLink(confirmation, /\/auth\/v1\/verify/));
       expect(
-        await countMessages({ to: user.email, subject: /confirm/i }),
-        `exactly one confirmation email to ${user.email}`,
-      ).toBe(1);
+        await confirmationReceiptTimes(user.email),
+        `exactly one confirmation email to ${user.email} before following the link`,
+      ).toHaveLength(1);
+      try {
+        await page.goto(firstLink(confirmation, /\/auth\/v1\/verify/));
 
-      // A fresh account is not onboarded, so /home bounces to /onboarding.
-      await page.waitForURL(/\/(home|onboarding)(\/|$)/);
+        // A fresh account is not onboarded, so /home bounces to /onboarding.
+        await page.waitForURL(/\/(home|onboarding)(\/|$)/);
+      } finally {
+        expect
+          .soft(
+            await confirmationReceiptTimes(user.email),
+            `exactly one confirmation email to ${user.email} when sign-up finishes`,
+          )
+          .toHaveLength(1);
+      }
 
       return user;
     },
