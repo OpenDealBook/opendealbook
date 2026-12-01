@@ -13,7 +13,7 @@ const MARKER = /\[\[figure (\d+)\]\]/g;
 function figureNode(index: number): Paragraph {
   return {
     type: 'paragraph',
-    data: { hName: 'figure', hProperties: { index: String(index) } },
+    data: { hName: 'answer-figure', hProperties: { index: String(index) } },
     children: [],
   };
 }

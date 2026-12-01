@@ -140,8 +140,16 @@ export function Citation({
   );
 }
 
-const COMPONENTS = { citation: Citation, figure: Figure, img: () => null };
-const ALLOWED_TAGS = { citation: ['index'], figure: ['index'] };
+const COMPONENTS = {
+  'answer-citation': Citation,
+  'answer-figure': Figure,
+  img: () => null,
+};
+// Streamdown rewrites text between tags of these names, so they differ from the tags a model writes.
+const ALLOWED_TAGS = {
+  'answer-citation': ['index'],
+  'answer-figure': ['index'],
+};
 
 function wholeAnswer(markdown: string): string[] {
   return [markdown];

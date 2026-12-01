@@ -11,31 +11,34 @@ import type { Transformer } from 'unified';
 
 import { citationLabel, type DocumentCitation } from '@odb/ai/citations';
 
-const LABEL = /\[([^[\]]+ v\d+, [^[\]]+)\](?!\()/g;
+const LABEL = /\[([^[\]]+ v\d+, [^[\]]+)\]/g;
 const MODEL_WRITTEN_TAG = /<\/?(?:citation|figure)(?=[\s/>])[^>]*>/gi;
+const ESCAPE_OR_BRACKET = /\\[\\[\]]|[[\]]/g;
 
 function citationNode(index: number): PhrasingContent {
   return {
     type: 'emphasis',
-    data: { hName: 'citation', hProperties: { index: String(index) } },
+    data: { hName: 'answer-citation', hProperties: { index: String(index) } },
     children: [],
   };
 }
 
-function linkText(link: Link): string {
-  return link.children
-    .map((child) => (child.type === 'text' ? child.value : ''))
-    .join('');
-}
-
-function bracketEscapes(source: string, bracket: RegExp): boolean[] {
-  return [...source.matchAll(bracket)].map(
-    ([backslashesAndBracket]) => backslashesAndBracket.length % 2 === 0,
+function matchedUnescapedBrackets(text: string, source: string): Set<number> {
+  const inText = [...text.matchAll(/[[\]]/g)];
+  const inSource = [...source.matchAll(ESCAPE_OR_BRACKET)]
+    .map(([token]) => token)
+    .filter((token) => /[[\]]$/.test(token));
+  const matches =
+    inText.map(([bracket]) => bracket).join('') ===
+    inSource.map((token) => token.at(-1)).join('');
+  if (!matches) {
+    return new Set();
+  }
+  return new Set(
+    inText
+      .filter((_, position) => inSource[position]!.length === 1)
+      .map(({ index }) => index),
   );
-}
-
-function occurrences(text: string, bracket: string): number {
-  return text.split(bracket).length - 1;
 }
 
 function offset(node: Parent | Nodes, edge: 'start' | 'end'): number {
@@ -46,56 +49,62 @@ function offset(node: Parent | Nodes, edge: 'start' | 'end'): number {
   return value;
 }
 
-function isLiteralAutolink(link: Link): boolean {
-  const text = linkText(link);
-  return [text, `http://${text}`, `mailto:${text}`].includes(link.url);
+function textOf(node: Text | Link): string {
+  return node.type === 'text'
+    ? node.value
+    : node.children
+        .map((child) => (child.type === 'text' ? child.value : ''))
+        .join('');
+}
+
+// A GFM autolink has no position if a transform made it; otherwise its source is its text.
+function isLiteralAutolink(link: Link, markdown: string): boolean {
+  return (
+    !link.position ||
+    markdown.slice(offset(link, 'start'), offset(link, 'end')) === textOf(link)
+  );
 }
 
 export function remarkCitations({
   citations,
 }: {
   citations: DocumentCitation[];
-}) {
+}): Transformer<Root> {
   function citeRun(run: (Text | Link)[], source: string): PhrasingContent[] {
-    const segments = run.map((node) => ({
-      node,
-      value: node.type === 'text' ? node.value : linkText(node),
-    }));
-    const joined = segments.map(({ value }) => value).join('');
-    // The run text and its source slice hold the same brackets in the same order.
-    const opens = bracketEscapes(source, /\\*\[/g);
-    const closes = bracketEscapes(source, /\\*\]/g);
+    const joined = run.map(textOf).join('');
+    const matchedUnescaped = matchedUnescapedBrackets(joined, source);
     const labels = [...joined.matchAll(LABEL)].flatMap((match) => {
       const index = citations.findIndex(
         (citation) => citationLabel(citation) === match[1],
       );
       const to = match.index + match[0].length;
-      const literal =
-        opens[occurrences(joined.slice(0, match.index), '[')] !== false ||
-        closes[occurrences(joined.slice(0, to - 1), ']')] !== false;
-      return index === -1 || literal ? [] : [{ from: match.index, to, index }];
+      const escapedOrMismatched =
+        !matchedUnescaped.has(match.index) || !matchedUnescaped.has(to - 1);
+      return index === -1 || escapedOrMismatched
+        ? []
+        : [{ from: match.index, to, index }];
     });
 
     let end = 0;
-    return segments.flatMap(({ node, value }) => {
+    return run.flatMap((node) => {
       const start = end;
-      end += value.length;
-      const inside = labels.filter(
+      end += textOf(node).length;
+      const overlapping = labels.filter(
         (label) => label.from < end && label.to > start,
       );
-      if (node.type === 'link' && inside.length === 0) {
+      if (node.type === 'link' && overlapping.length === 0) {
         return [node];
       }
       const pieces: PhrasingContent[] = [];
       let at = start;
-      for (const label of inside) {
+      for (const label of overlapping) {
         if (label.from >= start) {
           pieces.push(
             { type: 'text', value: joined.slice(at, label.from) },
             citationNode(label.index),
           );
         }
-        at = Math.min(label.to, end);
+        at = label.to;
       }
       pieces.push({ type: 'text', value: joined.slice(at, end) });
       return pieces.filter(
@@ -117,8 +126,11 @@ export function remarkCitations({
     for (const child of parent.children) {
       if (
         child.type === 'text' ||
-        (child.type === 'link' && isLiteralAutolink(child))
+        (child.type === 'link' && isLiteralAutolink(child, markdown))
       ) {
+        if (run.length === 0 && child.position) {
+          runStart = offset(child, 'start');
+        }
         run.push(child);
         continue;
       }
@@ -126,7 +138,7 @@ export function remarkCitations({
       runStart = offset(child, 'end');
       if (child.type === 'html') {
         const value = child.value.replace(MODEL_WRITTEN_TAG, '');
-        if (value !== '') {
+        if (value.trim() !== '') {
           children.push({ type: 'text', value });
         }
         continue;
@@ -144,7 +156,5 @@ export function remarkCitations({
     parent.children = children;
   }
 
-  const transformer: Transformer<Root> = (tree, file) =>
-    cite(tree, false, String(file));
-  return transformer;
+  return (tree, file) => cite(tree, false, String(file).replace(/^\uFEFF/, ''));
 }

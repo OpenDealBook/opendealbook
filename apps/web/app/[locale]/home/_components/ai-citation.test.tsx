@@ -410,14 +410,19 @@ describe('AiAnswer', () => {
     expect(container.textContent).toBe('Say <b>bold</b>.');
   });
 
-  it('keeps the prose of an html block as text, without a citation chip or tag', () => {
-    render('<div>Real prose <citation index="0"></citation></div>', [PAGES], {
-      'doc-cim': 2,
-    });
+  // Streamdown puts `<!---->` for blank lines between tags named in allowedTags.
+  it('adds nothing to text between citation tags or inside a code fence', () => {
+    render(
+      'Grew <citation index="0">one\n\ntwo</citation> x <!---->\n\n```\n<citation>a\n\nb</citation>\n```',
+      [PAGES],
+      { 'doc-cim': 2 },
+    );
 
-    expect(buttons()).toEqual([]);
-    expect(container.textContent).toContain('Real prose');
-    expect(container.textContent).not.toContain('citation');
+    expect(
+      [...container.querySelectorAll('p')].map((found) => found.textContent),
+    ).toEqual(['Grew one', 'two x <!---->']);
+    expect(container.querySelector('pre')!.textContent).not.toContain('<!--');
+    expect(container.textContent!.match(/<!--/g)).toHaveLength(1);
   });
 
   it('shows angle brackets in prose and code as written', () => {
@@ -543,7 +548,7 @@ describe('AiAnswer document cards', () => {
     expect(container.textContent).not.toContain('figure');
   });
 
-  it('adds no card for a figure tag hidden in broken inline code, even one naming a real card', () => {
+  it('adds no extra card for a figure tag hidden in broken inline code, even one naming a real card', () => {
     render(
       'a `b\n\n<figure index="0"></figure>\n\nc` d',
       [],
@@ -792,7 +797,7 @@ describe('AiAnswer document cards', () => {
     expect(container.querySelector('a')).toBeNull();
   });
 
-  it('adds no card for a raw figure tag that slips past the code escaping after a heading', () => {
+  it('adds no extra card for a raw figure tag after a heading that ends an unclosed backtick', () => {
     render('# a `b\n<figure index="0"></figure>`', [], { 'doc-cim': 2 }, [
       CARD,
     ]);
