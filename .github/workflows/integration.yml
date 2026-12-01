@@ -79,6 +79,10 @@ jobs:
           pull() {
             for attempt in 1 2 3 4 5; do
               docker pull --quiet "$1" && return 0
+              # ECR can refuse a runner; ghcr.io/supabase carries the same Supabase images.
+              # The tag keeps compose and the image cache on the ECR name.
+              ghcr="${1/#public.ecr.aws\/supabase\//ghcr.io/supabase/}"
+              [ "$ghcr" != "$1" ] && docker pull --quiet "$ghcr" && docker tag "$ghcr" "$1" && return 0
               sleep $((attempt * attempt * 5))
             done
             return 1
@@ -178,6 +182,10 @@ jobs:
           pull() {
             for attempt in 1 2 3 4 5; do
               docker pull --quiet "$1" && return 0
+              # ECR can refuse a runner; ghcr.io/supabase carries the same Supabase images.
+              # The tag keeps compose and the image cache on the ECR name.
+              ghcr="${1/#public.ecr.aws\/supabase\//ghcr.io/supabase/}"
+              [ "$ghcr" != "$1" ] && docker pull --quiet "$ghcr" && docker tag "$ghcr" "$1" && return 0
               sleep $((attempt * attempt * 5))
             done
             return 1
