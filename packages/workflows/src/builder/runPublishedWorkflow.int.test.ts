@@ -1924,17 +1924,42 @@ describe('a loop (integration)', () => {
     });
   });
 
-  it('does 500 items, saves the rest for the next run, and hands saved items out once', async () => {
-    const items = Array.from({ length: 502 }, (_, index) => index);
+  it('does 500 items, saves the rest for the next run, and hands saved items out once when runs overlap', async () => {
+    const offered: Record<string, string[]> = {};
+    const createRunOffering = async (itemPrefix: string) => {
+      const { runId } = await runManually();
+      offered[runId] = Array.from(
+        { length: 502 },
+        (_, index) => `${itemPrefix} ${index}`,
+      );
+      await owner.admin
+        .from('workflow_run')
+        .update({ trigger_output: { items: offered[runId] } })
+        .eq('id', runId)
+        .throwOnError();
+      return runId;
+    };
     await publish({
-      nodes: [trigger, { id: 'items', type: 'loop', config: { items } }],
+      nodes: [
+        trigger,
+        {
+          id: 'items',
+          type: 'loop',
+          config: { items: '{{steps.start.items}}' },
+        },
+      ],
       edges: [edge('start', 'items')],
     });
 
-    const first = await runToEnd();
+    const first = await createRunOffering('first');
+    await runPublishedWorkflow({ runId: first });
     expect(await stepRow(first, 'items')).toMatchObject({
       status: 'succeeded',
-      output: { processed: 500, total: 502, items: items.slice(0, 500) },
+      output: {
+        processed: 500,
+        total: 502,
+        items: offered[first]!.slice(0, 500),
+      },
     });
     expect(await loopBudget(first)).toEqual({
       loop_items_processed: 500,
@@ -1943,35 +1968,65 @@ describe('a loop (integration)', () => {
     expect(await savedWork()).toEqual([
       {
         node_id: 'items',
-        items: [500, 501],
+        items: ['first 500', 'first 501'],
         saved_by_run_id: first,
         claimed_by_run_id: null,
       },
     ]);
 
-    const together = [(await runManually()).runId, (await runManually()).runId];
+    const together = [
+      await createRunOffering('left'),
+      await createRunOffering('right'),
+    ];
     await Promise.all(together.map((runId) => runPublishedWorkflow({ runId })));
 
-    const outputs = await Promise.all(
-      together.map(
-        async (runId) => (await stepRow(runId, 'items'))!.output as LoopOutput,
+    const processedByRun = new Map(
+      await Promise.all(
+        [first, ...together].map(
+          async (runId) =>
+            [
+              runId,
+              (await stepRow(runId, 'items'))!.output as LoopOutput,
+            ] as const,
+        ),
       ),
     );
-    expect(outputs.map((output) => output.total).sort()).toEqual([502, 504]);
-    const claimer =
-      together[outputs.findIndex((output) => output.total === 504)];
+    const saved = await savedWork();
+    const claimed = saved.filter((row) => row.claimed_by_run_id !== null);
+    const stillSaved = saved.filter((row) => row.claimed_by_run_id === null);
     expect(
-      outputs.find((output) => output.total === 504)!.items.slice(0, 3),
-    ).toEqual([500, 501, 0]);
-    expect(
-      (await savedWork()).filter((row) => row.saved_by_run_id === first),
-    ).toEqual([
-      {
-        node_id: 'items',
-        items: [500, 501],
-        saved_by_run_id: first,
-        claimed_by_run_id: claimer,
-      },
+      [...processedByRun.values(), ...stillSaved]
+        .flatMap(({ items }) => items)
+        .sort(),
+    ).toEqual(Object.values(offered).flat().sort());
+
+    for (const { items, claimed_by_run_id } of claimed) {
+      expect(processedByRun.get(claimed_by_run_id)!.items).toEqual(
+        expect.arrayContaining(items),
+      );
+    }
+    for (const runId of together) {
+      const total =
+        502 +
+        claimed
+          .filter(({ claimed_by_run_id }) => claimed_by_run_id === runId)
+          .flatMap(({ items }) => items).length;
+      expect(processedByRun.get(runId)).toMatchObject({
+        processed: 500,
+        total,
+      });
+      expect(await loopBudget(runId)).toEqual({
+        loop_items_processed: 500,
+        loop_items_total: total,
+      });
+    }
+    const claimer = saved.find(
+      ({ saved_by_run_id }) => saved_by_run_id === first,
+    )!.claimed_by_run_id;
+    expect(processedByRun.get(claimer)!.items.slice(0, 3)).toEqual([
+      'first 500',
+      'first 501',
+      offered[claimer]![0],
     ]);
   });
 });
