@@ -40,8 +40,16 @@ jobs:
       - name: Check formatting
         run: pnpm run format
 
+      # The web typecheck needs about 3 GB of heap, more than Node's default on an
+      # 8 GB runner, so it runs alone first and the next step replays it from cache.
+      - name: Typecheck web
+        run: pnpm turbo run typecheck --filter=web
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+
+      # Ten tasks at once use all 8 GB of the runner; six peak near 7 GB.
       - name: Typecheck, lint, and test
-        run: pnpm turbo run typecheck lint test --filter='!e2e'
+        run: pnpm turbo run typecheck lint test --filter='!e2e' --concurrency=6
 
       - name: Check env contracts are up to date
         run: |

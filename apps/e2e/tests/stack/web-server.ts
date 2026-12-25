@@ -88,7 +88,12 @@ export function buildWebServer({
   const logPath = `${LOG_DIR}${name}-build.log`;
   const log = createWriteStream(logPath);
   const child = spawn('pnpm', ['--filter', 'web', 'exec', 'next', 'build'], {
-    env: { ...process.env, ...env },
+    env: {
+      ...process.env,
+      ...env,
+      NODE_OPTIONS:
+        process.env.E2E_BUILD_NODE_OPTIONS ?? process.env.NODE_OPTIONS,
+    },
   });
   child.stdout.pipe(log);
   child.stderr.pipe(log);

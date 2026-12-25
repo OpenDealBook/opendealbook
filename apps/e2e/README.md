@@ -108,6 +108,8 @@ logs as the `e2e-report` artifact. CI sets `E2E_SKIP_OBSERVABILITY=1`, so
   nothing under `apps/web`, `packages` or `tests/stack` is newer than the last
   build. `E2E_SKIP_BUILD=1` reuses the last build regardless; `E2E_DEV=1` falls
   back to `next dev` for debugging. Build output is in `.stack-logs/*-build.log`.
+  `E2E_BUILD_NODE_OPTIONS` replaces `NODE_OPTIONS` for the build only; CI uses it
+  to give the build a 4 GB heap.
 - Workers default to 3 locally (full-deal holds one of them for its whole run) (1 on CI); override with `E2E_WORKERS=n`. Every
   spec makes its own users and emails and filters Mailpit and the Gmail
   stand-in by recipient, so specs do not share state.
