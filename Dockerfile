@@ -34,7 +34,7 @@ RUN sed -i 's/set this to true or false/false/g' pnpm-workspace.yaml
 FROM source AS builder
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
   pnpm install --frozen-lockfile
-RUN pnpm turbo run build --filter=web
+RUN NODE_OPTIONS=--max-old-space-size=4096 pnpm turbo run build --filter=web
 RUN mkdir -p apps/web/public \
   && cp -r apps/web/.next/static apps/web/.next/standalone/apps/web/.next/static \
   && cp -r apps/web/public apps/web/.next/standalone/apps/web/public
