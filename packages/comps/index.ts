@@ -4,7 +4,6 @@ export {
   anonymizeDealActivity,
   businessAgeBand,
   coarsenGeography,
-  compPoolEligible,
   employeeBand,
   fiscalQuarter,
   generatePseudonym,
@@ -22,7 +21,6 @@ export type {
   AnonymizedComp,
   ClosedDealRecord,
   ClosePoolRecord,
-  CompPoolEligibilityInput,
   DealActivityRecord,
   PseudonymParts,
 } from './anonymize';

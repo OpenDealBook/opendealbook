@@ -6,7 +6,6 @@ import {
   anonymizeDealActivity,
   businessAgeBand,
   coarsenGeography,
-  compPoolEligible,
   employeeBand,
   fiscalQuarter,
   generatePseudonym,
@@ -304,47 +303,22 @@ describe('anonymizeCloseComp', () => {
       outcome: 'won',
     });
   });
-});
 
-describe('compPoolEligible', () => {
-  it('excludes an account that has not opted in', () => {
-    expect(
-      compPoolEligible({
-        optedIn: false,
-        outcomeReason: null,
-        closeDate: '2025-01-01',
-        asOf: '2026-01-01',
-      }),
-    ).toBe(false);
-  });
-
-  it('holds a lost_to_other_buyer close for two quarters, then releases it', () => {
-    expect(
-      compPoolEligible({
-        optedIn: true,
-        outcomeReason: 'lost_to_other_buyer',
-        closeDate: '2025-10-01',
-        asOf: '2025-12-01',
-      }),
-    ).toBe(false);
-    expect(
-      compPoolEligible({
-        optedIn: true,
-        outcomeReason: 'lost_to_other_buyer',
-        closeDate: '2025-04-01',
-        asOf: '2025-10-01',
-      }),
-    ).toBe(true);
-  });
-
-  it('admits an opted-in close with no hold reason', () => {
-    expect(
-      compPoolEligible({
-        optedIn: true,
-        outcomeReason: 'closed',
-        closeDate: '2025-10-01',
-        asOf: '2025-10-15',
-      }),
-    ).toBe(true);
-  });
+  it.each([1_020_000, 4_000])(
+    'gives no sde multiple when the earnings band to zero, for a sale price of %i',
+    (salePrice) => {
+      const result = anonymizeCloseComp({
+        region: 'Dallas',
+        naics: null,
+        industryShort: 'Tax Practice',
+        closeDate: '2025-11-30',
+        salePrice,
+        revenue: 505_000,
+        sde: 4_000,
+        outcome: 'won',
+      });
+      expect(result.sdeBanded).toBe(0);
+      expect(result.sdeMultiple).toBeNull();
+    },
+  );
 });

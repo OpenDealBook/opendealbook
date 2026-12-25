@@ -1,5 +1,13 @@
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import { withHeldTransaction } from '@odb/supabase/test-support/two-sessions';
 
@@ -59,7 +67,7 @@ describe('recordDealActivity (integration)', () => {
       aggregateType: 'deal',
       aggregateId: dealId,
       eventType: 'deal.resolved',
-      payload: { resolution: 'won', resolution_reason: 'completed' },
+      payload: { resolution: 'won', resolution_reason: 'closed' },
     });
 
     await recordDealActivity({ dealId, dealSeq: 1 });
@@ -110,6 +118,8 @@ describe('anonymizeClose opt-in gating (integration)', () => {
       payload: { kind: 'closing', target_on: null, actual_on: today },
     });
 
+    await resolveDeal(dealId, 'won');
+
     await anonymizeClose({ dealId, dealSeq: 1 });
 
     const { data: noKey } = await account.admin
@@ -144,6 +154,33 @@ describe('anonymizeClose opt-in gating (integration)', () => {
       sde_banded: 300_000,
     });
     expect(Number(pool!.sde_multiple)).toBeCloseTo(4, 5);
+  });
+
+  it('writes no comp and logs the skip when the account has opted out', async () => {
+    const owner = await provisionAccount();
+    const { dealId, industry } = await seedClosedDeal(owner);
+    await owner.admin
+      .from('comp_pool_optin')
+      .update({ opted_in: false })
+      .eq('account_id', owner.accountId)
+      .throwOnError();
+    const info = vi.spyOn(console, 'info');
+
+    await anonymizeClose({ dealId, dealSeq: 1 });
+
+    const { data: keys } = await owner.admin
+      .from('comp_pool_key')
+      .select('pseudonym')
+      .eq('deal_id', dealId)
+      .throwOnError();
+    const rows = await deleteAndReturnPoolRows('comp_pool', industry);
+    await owner.cleanup();
+    expect(keys).toEqual([]);
+    expect(rows).toEqual([]);
+    expect(info).toHaveBeenCalledWith(
+      `[anonymizeClose] skipping relay event; the team of deal ${dealId} has not opted in`,
+    );
+    info.mockRestore();
   });
 });
 
@@ -272,6 +309,7 @@ describe('comp prices come from the accepted offer only (integration)', () => {
       eventType: 'deal_milestone.set',
       payload: { kind: 'closing', target_on: null, actual_on: today },
     });
+    await resolveDeal(dealId, 'won');
     await account.admin
       .from('comp_pool_optin')
       .upsert({ account_id: account.accountId, opted_in: true });
@@ -291,82 +329,6 @@ describe('comp prices come from the accepted offer only (integration)', () => {
       .single();
 
     expect(pool?.sale_price_banded).toBe(1_400_000);
-  });
-});
-
-describe('anonymizeClose 2-quarter hold (integration)', () => {
-  it('holds a lost-to-other-buyer close until two quarters pass', async () => {
-    const recent = await seedDeal(
-      account.admin,
-      account.accountId,
-      account.userId,
-      {
-        description: 'Recent lost deal',
-        stage: 'integration',
-        asking_price: 1_000_000,
-        revenue_ttm: 700_000,
-        sde_ttm: 250_000,
-      },
-    );
-    await appendDealEvent(account.admin, {
-      dealId: recent,
-      aggregateType: 'deal_milestone',
-      aggregateId: crypto.randomUUID(),
-      eventType: 'deal_milestone.set',
-      payload: { kind: 'closing', target_on: null, actual_on: today },
-    });
-    await appendDealEvent(account.admin, {
-      dealId: recent,
-      aggregateType: 'deal',
-      aggregateId: recent,
-      eventType: 'deal.stage_changed',
-      payload: { stage: 'integration', outcome_reason: 'lost_to_other_buyer' },
-    });
-
-    await anonymizeClose({ dealId: recent, dealSeq: 1 });
-
-    const { data: heldKey } = await account.admin
-      .from('comp_pool_key')
-      .select('id')
-      .eq('deal_id', recent);
-    expect(heldKey).toHaveLength(0);
-
-    const aged = await seedDeal(
-      account.admin,
-      account.accountId,
-      account.userId,
-      {
-        description: 'Aged lost deal',
-        stage: 'integration',
-        asking_price: 1_000_000,
-        revenue_ttm: 700_000,
-        sde_ttm: 250_000,
-      },
-    );
-    await appendDealEvent(account.admin, {
-      dealId: aged,
-      aggregateType: 'deal_milestone',
-      aggregateId: crypto.randomUUID(),
-      eventType: 'deal_milestone.set',
-      payload: { kind: 'closing', target_on: null, actual_on: '2024-01-01' },
-    });
-    await appendDealEvent(account.admin, {
-      dealId: aged,
-      aggregateType: 'deal',
-      aggregateId: aged,
-      eventType: 'deal.stage_changed',
-      payload: { stage: 'integration', outcome_reason: 'lost_to_other_buyer' },
-    });
-
-    await anonymizeClose({ dealId: aged, dealSeq: 1 });
-
-    const { data: releasedKey } = await account.admin
-      .from('comp_pool_key')
-      .select('pseudonym')
-      .eq('deal_id', aged)
-      .single();
-    expect(releasedKey?.pseudonym).toBeTruthy();
-    poolCleanup.push({ table: 'comp_pool', pseudonym: releasedKey!.pseudonym });
   });
 });
 
@@ -583,29 +545,147 @@ describe('pool pseudonyms after a keyed deal is deleted (integration)', () => {
   });
 });
 
-describe('pool writes when the team delete commits mid-run (integration)', () => {
-  async function seedTeamDeal() {
-    const owner = await provisionAccount();
-    const industry = `Team gone ${crypto.randomUUID()}`;
-    const { data } = await owner.admin
-      .from('industry')
-      .insert({ account_id: owner.accountId, name: industry })
-      .select('id')
-      .single()
-      .throwOnError();
-    const dealId = await seedDeal(owner.admin, owner.accountId, owner.userId, {
-      description: 'Team deleted while its pool key is written',
-      industry_id: data.id,
-      asking_price: 1_100_000,
-      revenue_ttm: 750_000,
-      sde_ttm: 275_000,
-    });
-    return { owner, dealId, industry };
-  }
+async function resolveDeal(
+  dealId: string,
+  resolution: 'won' | 'lost',
+  resolutionReason = 'closed',
+) {
+  await appendDealEvent(account.admin, {
+    dealId,
+    aggregateType: 'deal',
+    aggregateId: dealId,
+    eventType: 'deal.resolved',
+    payload: { resolution, resolution_reason: resolutionReason },
+  });
+}
 
+const activityWorker = {
+  name: 'recordDealActivity',
+  run: recordDealActivity,
+  poolTable: 'activity_pool',
+  priceColumn: 'asking_price_banded',
+  emptyRow: {
+    region: null,
+    naics3: null,
+    industry_short: null,
+    created_quarter: null,
+    confidence: null,
+    asking_price_banded: null,
+    loi_price_banded: null,
+    furthest_stage: null,
+    outcome: null,
+    outcome_reason: null,
+    loss_reason: null,
+  },
+} as const;
+
+const compWorker = {
+  name: 'anonymizeClose',
+  run: anonymizeClose,
+  poolTable: 'comp_pool',
+  priceColumn: 'sale_price_banded',
+  emptyRow: {
+    region: null,
+    naics3: null,
+    industry_short: null,
+    close_quarter: null,
+    sale_price_banded: null,
+    revenue_banded: null,
+    sde_banded: null,
+    sde_multiple: null,
+    outcome: null,
+  },
+} as const;
+
+const workers = [activityWorker, compWorker];
+
+async function optIn(owner: IntegrationAccount) {
+  await owner.admin
+    .from('comp_pool_optin')
+    .upsert(
+      { account_id: owner.accountId, opted_in: true },
+      { onConflict: 'account_id' },
+    )
+    .throwOnError();
+}
+
+async function seedClosedDeal(
+  owner: IntegrationAccount,
+  closedOn = '2025-02-10',
+) {
+  const industry = `Closed ${crypto.randomUUID()}`;
+  const { data: industryRow } = await owner.admin
+    .from('industry')
+    .insert({ account_id: owner.accountId, name: industry })
+    .select('id')
+    .single()
+    .throwOnError();
+  const { data: location } = await owner.admin
+    .from('location')
+    .insert({
+      account_id: owner.accountId,
+      city: `Closed ${crypto.randomUUID()}`,
+      region: 'ZZ',
+    })
+    .select('id')
+    .single()
+    .throwOnError();
+  const dealId = await seedDeal(owner.admin, owner.accountId, owner.userId, {
+    description: 'Won deal in the pools',
+    industry_id: industryRow.id,
+    location_id: location.id,
+    stage: 'integration',
+    asking_price: 1_400_000,
+    revenue_ttm: 820_000,
+    sde_ttm: 300_000,
+  });
+  await appendDealEvent(owner.admin, {
+    dealId,
+    aggregateType: 'deal_milestone',
+    aggregateId: crypto.randomUUID(),
+    eventType: 'deal_milestone.set',
+    payload: { kind: 'closing', target_on: null, actual_on: closedOn },
+  });
+  await resolveDeal(dealId, 'won');
+  await optIn(owner);
+  return { dealId, industry };
+}
+
+async function moveDeal(dealId: string, accountId: string) {
+  await runSql(
+    `with f as (insert into public.firm (account_id, name) values ($2, 'Moved firm') returning id)
+     update public.deal set account_id = $2, firm_id = f.id from f where deal.id = $1`,
+    [dealId, accountId],
+  );
+}
+
+async function runSql(text: string, values: unknown[]) {
+  const client = new pg.Client({ connectionString: DB_URL });
+  await client.connect();
+  try {
+    await client.query(text, values);
+  } finally {
+    await client.end();
+  }
+}
+
+async function deleteAndReturnPoolRows(
+  poolTable: 'activity_pool' | 'comp_pool',
+  industry: string,
+) {
+  const { data } = await account.admin
+    .from(poolTable)
+    .delete()
+    .eq('industry_short', industry)
+    .select('pseudonym')
+    .throwOnError();
+  return data;
+}
+
+describe('pool writes when the team delete commits mid-run (integration)', () => {
   async function runWhileTeamDeleteCommits(
     owner: IntegrationAccount,
-    keyInsertRpc: string,
+    ensureKeyRpc: string,
     work: () => Promise<void>,
   ) {
     try {
@@ -615,7 +695,7 @@ describe('pool writes when the team delete commits mid-run (integration)', () =>
           text: 'delete from public.accounts where id = $1',
           values: [owner.accountId],
         },
-        waiterQueryContains: keyInsertRpc,
+        waiterQueryContains: ensureKeyRpc,
         work,
       });
     } finally {
@@ -623,51 +703,566 @@ describe('pool writes when the team delete commits mid-run (integration)', () =>
     }
   }
 
-  async function deletePoolRowsFor(
-    poolTable: 'activity_pool' | 'comp_pool',
-    industry: string,
-  ) {
-    const { data } = await account.admin
-      .from(poolTable)
-      .delete()
-      .eq('industry_short', industry)
-      .select('id')
-      .throwOnError();
-    return data.length;
-  }
-
   it('recordDealActivity logs the skip and writes no activity_pool row once the team is gone', async () => {
-    const { owner, dealId, industry } = await seedTeamDeal();
+    const owner = await provisionAccount();
+    const { dealId, industry } = await seedClosedDeal(owner);
     const info = vi.spyOn(console, 'info');
 
-    await runWhileTeamDeleteCommits(owner, 'insert_activity_pool_key', () =>
+    await runWhileTeamDeleteCommits(owner, 'ensure_activity_pool_key', () =>
       recordDealActivity({ dealId, dealSeq: 1 }),
     );
 
     expect(info).toHaveBeenCalledWith(
-      `[recordDealActivity] skipping relay event; team for deal ${dealId} no longer exists`,
+      `[recordDealActivity] skipping relay event; deal ${dealId} or its team is gone`,
     );
     info.mockRestore();
-    expect(await deletePoolRowsFor('activity_pool', industry)).toBe(0);
+    expect(await deleteAndReturnPoolRows('activity_pool', industry)).toEqual(
+      [],
+    );
   });
 
   it('anonymizeClose logs the skip and writes no comp_pool row once the team is gone', async () => {
-    const { owner, dealId, industry } = await seedTeamDeal();
-    await owner.admin
-      .from('comp_pool_optin')
-      .insert({ account_id: owner.accountId, opted_in: true })
-      .throwOnError();
+    const owner = await provisionAccount();
+    const { dealId, industry } = await seedClosedDeal(owner);
     const info = vi.spyOn(console, 'info');
 
-    await runWhileTeamDeleteCommits(owner, 'insert_comp_pool_key', () =>
+    await runWhileTeamDeleteCommits(owner, 'ensure_comp_pool_key', () =>
       anonymizeClose({ dealId, dealSeq: 1 }),
     );
 
     expect(info).toHaveBeenCalledWith(
-      `[anonymizeClose] skipping relay event; team for deal ${dealId} no longer exists`,
+      `[anonymizeClose] skipping relay event; deal ${dealId} or its team is gone`,
     );
     info.mockRestore();
-    expect(await deletePoolRowsFor('comp_pool', industry)).toBe(0);
+    expect(await deleteAndReturnPoolRows('comp_pool', industry)).toEqual([]);
+  });
+});
+
+describe('overlapping runs of one pool event (integration)', () => {
+  async function releaseOnceBothRunsWait(
+    queryContains: string,
+    releasingWaiterQuery: pg.QueryConfig,
+  ) {
+    const client = new pg.Client({ connectionString: DB_URL });
+    await client.connect();
+    try {
+      await vi.waitFor(
+        async () => {
+          const { rows } = await client.query(
+            "select 1 from pg_stat_activity where pid <> pg_backend_pid() and wait_event_type = 'Lock' and strpos(query, $1) > 0",
+            [queryContains],
+          );
+          expect(rows).toHaveLength(2);
+        },
+        { timeout: 9_000, interval: 50 },
+      );
+      await client.query(releasingWaiterQuery);
+    } finally {
+      await client.end();
+    }
+  }
+
+  function overlapAtKeyInsert(ensureKeyRpc: string, work: () => Promise<void>) {
+    return withHeldTransaction({
+      connectionString: DB_URL,
+      hold: {
+        text: 'select 1 from public.accounts where id = $1 for update',
+        values: [account.accountId],
+      },
+      waiterQueryContains: 'both runs wait to insert a key',
+      work: () =>
+        Promise.all([
+          work(),
+          work(),
+          releaseOnceBothRunsWait(ensureKeyRpc, {
+            text: 'select 1 from public.accounts where id = $1 for key share /* both runs wait to insert a key */',
+            values: [account.accountId],
+          }),
+        ]),
+    });
+  }
+
+  function overlapAtKeyInsertAndPoolWrite(
+    poolTable: 'activity_pool' | 'comp_pool',
+    work: () => Promise<void>,
+  ) {
+    return withHeldTransaction({
+      connectionString: DB_URL,
+      hold: { text: `lock table public.${poolTable} in exclusive mode` },
+      waiterQueryContains: 'both runs wait to write a pool row',
+      work: () =>
+        Promise.all([
+          overlapAtKeyInsert(`ensure_${poolTable}_key`, work),
+          releaseOnceBothRunsWait(`write_${poolTable}_row`, {
+            text: `delete from public.${poolTable} where false /* both runs wait to write a pool row */`,
+          }),
+        ]),
+    });
+  }
+
+  it.each(workers)(
+    '$name leaves one key and one $poolTable row',
+    async ({ run, poolTable }) => {
+      const { dealId, industry } = await seedClosedDeal(account);
+
+      await overlapAtKeyInsertAndPoolWrite(poolTable, () =>
+        run({ dealId, dealSeq: 1 }),
+      );
+
+      const { data: keys } = await account.admin
+        .from(`${poolTable}_key`)
+        .select('pseudonym')
+        .eq('deal_id', dealId)
+        .throwOnError();
+      const rows = await deleteAndReturnPoolRows(poolTable, industry);
+      expect(keys).toHaveLength(1);
+      expect(rows).toEqual([{ pseudonym: keys![0]!.pseudonym }]);
+    },
+  );
+});
+
+describe('pool writes when the deal moves, changes or is deleted, or its team is deleted (integration)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  async function pauseRun(
+    point: 'after reading the deal' | 'before its first write',
+    work: () => Promise<void>,
+  ) {
+    const realFetch = fetch;
+    const reached = Promise.withResolvers<void>();
+    const resumed = Promise.withResolvers<void>();
+    let paused = false;
+    vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+      const atPoint =
+        point === 'after reading the deal'
+          ? new URL(input).pathname === '/rest/v1/deal'
+          : (init?.method ?? 'GET') !== 'GET';
+      if (paused || !atPoint) {
+        return realFetch(input, init);
+      }
+      paused = true;
+      const dealRead =
+        point === 'after reading the deal'
+          ? await realFetch(input, init)
+          : undefined;
+      reached.resolve();
+      await resumed.promise;
+      return dealRead ?? realFetch(input, init);
+    });
+    const run = work();
+    await reached.promise;
+    return () => {
+      resumed.resolve();
+      return run;
+    };
+  }
+
+  it.each(workers)(
+    '$name leaves the row a newer run wrote and logs the skip',
+    async ({ name, run, poolTable, priceColumn }) => {
+      const { dealId, industry } = await seedClosedDeal(account);
+      await run({ dealId, dealSeq: 1 });
+      const info = vi.spyOn(console, 'info');
+      const finishPausedRun = await pauseRun('after reading the deal', () =>
+        run({ dealId, dealSeq: 1 }),
+      );
+      await appendDealEvent(account.admin, {
+        dealId,
+        aggregateType: 'deal',
+        aggregateId: dealId,
+        eventType: 'deal.updated',
+        payload: { asking_price: 1_900_000 },
+      });
+      await run({ dealId, dealSeq: 1 });
+
+      await finishPausedRun();
+
+      const { data: rows } = await account.admin
+        .from(poolTable)
+        .select(priceColumn)
+        .eq('industry_short', industry)
+        .throwOnError();
+      await deleteAndReturnPoolRows(poolTable, industry);
+      expect(rows).toEqual([{ [priceColumn]: 1_900_000 }]);
+      expect(info).toHaveBeenCalledWith(
+        `[${name}] skipping stale write; a newer run already wrote deal ${dealId}`,
+      );
+    },
+  );
+
+  it.each(workers)(
+    '$name writes no row and logs the skip when its team is deleted',
+    async ({ name, run, poolTable }) => {
+      const owner = await provisionAccount();
+      const { dealId, industry } = await seedClosedDeal(owner);
+      await run({ dealId, dealSeq: 1 });
+      await deleteAndReturnPoolRows(poolTable, industry);
+      const info = vi.spyOn(console, 'info');
+      const finishPausedRun = await pauseRun('before its first write', () =>
+        run({ dealId, dealSeq: 1 }),
+      );
+      await owner.admin
+        .from('accounts')
+        .delete()
+        .eq('id', owner.accountId)
+        .throwOnError();
+
+      await finishPausedRun();
+      await owner.cleanup();
+
+      expect(await deleteAndReturnPoolRows(poolTable, industry)).toEqual([]);
+      expect(info).toHaveBeenCalledWith(
+        `[${name}] skipping pool write; deal ${dealId} or its team is gone`,
+      );
+    },
+  );
+
+  it.each(workers)(
+    '$name writes no row and logs the skip when its deal is deleted',
+    async ({ name, run, poolTable }) => {
+      const { dealId, industry } = await seedClosedDeal(account);
+      await run({ dealId, dealSeq: 1 });
+      const [written] = await deleteAndReturnPoolRows(poolTable, industry);
+      const info = vi.spyOn(console, 'info');
+      const finishPausedRun = await pauseRun('before its first write', () =>
+        run({ dealId, dealSeq: 1 }),
+      );
+      await runSql('delete from public.deal where id = $1', [dealId]);
+
+      await finishPausedRun();
+
+      expect(await deleteAndReturnPoolRows(poolTable, industry)).toEqual([]);
+      const { data: keys } = await account.admin
+        .from(`${poolTable}_key`)
+        .select('deal_id')
+        .eq('pseudonym', written!.pseudonym)
+        .throwOnError();
+      expect(keys).toEqual([{ deal_id: null }]);
+      expect(info).toHaveBeenCalledWith(
+        `[${name}] skipping pool write; deal ${dealId} or its team is gone`,
+      );
+    },
+  );
+
+  it.each(workers)(
+    '$name writes no row and logs the skip when its deal moved to another team',
+    async ({ name, run, poolTable }) => {
+      const { dealId, industry } = await seedClosedDeal(account);
+      await run({ dealId, dealSeq: 1 });
+      await deleteAndReturnPoolRows(poolTable, industry);
+      const other = await provisionAccount();
+      await optIn(other);
+      await moveDeal(dealId, other.accountId);
+      const info = vi.spyOn(console, 'info');
+
+      await run({ dealId, dealSeq: 1 });
+
+      expect(await deleteAndReturnPoolRows(poolTable, industry)).toEqual([]);
+      expect(info).toHaveBeenCalledWith(
+        `[${name}] skipping pool write; deal ${dealId} moved to another team`,
+      );
+      await other.cleanup();
+    },
+  );
+
+  it.each(workers)(
+    '$name keys a moved deal with no key yet under its new team',
+    async ({ run, poolTable }) => {
+      const { dealId, industry } = await seedClosedDeal(account);
+      const other = await provisionAccount();
+      await optIn(other);
+      await moveDeal(dealId, other.accountId);
+
+      await run({ dealId, dealSeq: 1 });
+
+      const { data: keys } = await account.admin
+        .from(`${poolTable}_key`)
+        .select('account_id')
+        .eq('deal_id', dealId)
+        .throwOnError();
+      const rows = await deleteAndReturnPoolRows(poolTable, industry);
+      await other.cleanup();
+      expect(keys).toEqual([{ account_id: other.accountId }]);
+      expect(rows).toHaveLength(1);
+    },
+  );
+
+  it('anonymizeClose skips a moved deal with no key yet when only its old team opted in', async () => {
+    const { dealId, industry } = await seedClosedDeal(account);
+    const other = await provisionAccount();
+    await moveDeal(dealId, other.accountId);
+    const info = vi.spyOn(console, 'info');
+
+    await anonymizeClose({ dealId, dealSeq: 1 });
+
+    const { data: keys } = await account.admin
+      .from('comp_pool_key')
+      .select('pseudonym')
+      .eq('deal_id', dealId)
+      .throwOnError();
+    const rows = await deleteAndReturnPoolRows('comp_pool', industry);
+    await other.cleanup();
+    expect(keys).toEqual([]);
+    expect(rows).toEqual([]);
+    expect(info).toHaveBeenCalledWith(
+      `[anonymizeClose] skipping relay event; the team of deal ${dealId} has not opted in`,
+    );
+  });
+
+  it.each(workers)(
+    'a team delete waits for a $poolTable write in flight',
+    async ({ run, poolTable, emptyRow }) => {
+      const owner = await provisionAccount();
+      const { dealId, industry } = await seedClosedDeal(owner);
+      await run({ dealId, dealSeq: 1 });
+      const [written] = await deleteAndReturnPoolRows(poolTable, industry);
+
+      await withHeldTransaction({
+        connectionString: DB_URL,
+        hold: {
+          text: `select public.write_${poolTable}_row($1, $2, $3, $4)`,
+          values: [
+            written!.pseudonym,
+            dealId,
+            1_000,
+            { ...emptyRow, industry_short: industry },
+          ],
+        },
+        waiterQueryContains: '"accounts"',
+        work: async () => {
+          await owner.admin
+            .from('accounts')
+            .delete()
+            .eq('id', owner.accountId)
+            .throwOnError();
+        },
+      });
+      await owner.cleanup();
+
+      expect(await deleteAndReturnPoolRows(poolTable, industry)).toEqual([
+        written,
+      ]);
+    },
+  );
+});
+
+describe('pool workers when a request fails (integration)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function stubResponse(
+    method: 'GET' | 'POST',
+    path: string,
+    response: () => Response,
+  ) {
+    const realFetch = fetch;
+    vi.stubGlobal('fetch', (input: string | URL, init?: RequestInit) =>
+      (init?.method ?? 'GET') === method &&
+      new URL(input).pathname === `/rest/v1/${path}`
+        ? Promise.resolve(response())
+        : realFetch(input, init),
+    );
+  }
+
+  function refuse(method: 'GET' | 'POST', path: string) {
+    stubResponse(method, path, () =>
+      Response.json(
+        { code: '42501', message: `permission denied for ${path}` },
+        { status: 403 },
+      ),
+    );
+  }
+
+  const reads = ['deal_event', 'deal_profile', 'location', 'industry'];
+
+  it.each(
+    workers.flatMap((worker) =>
+      [
+        ...reads,
+        `${worker.poolTable}_key`,
+        ...(worker.poolTable === 'comp_pool' ? ['comp_pool_optin'] : []),
+      ].map((table) => ({ ...worker, table })),
+    ),
+  )(
+    '$name rejects and mints no key when reading $table fails',
+    async ({ run, poolTable, table }) => {
+      const { dealId } = await seedClosedDeal(account);
+      refuse('GET', table);
+
+      await expect(run({ dealId, dealSeq: 1 })).rejects.toThrow(
+        `permission denied for ${table}`,
+      );
+
+      vi.unstubAllGlobals();
+      const { data: keys } = await account.admin
+        .from(`${poolTable}_key`)
+        .select('pseudonym')
+        .eq('deal_id', dealId)
+        .throwOnError();
+      expect(keys).toEqual([]);
+    },
+  );
+
+  it.each(
+    workers.flatMap((worker) =>
+      [
+        `rpc/ensure_${worker.poolTable}_key`,
+        `rpc/write_${worker.poolTable}_row`,
+      ].map((path) => ({ ...worker, path })),
+    ),
+  )('$name rejects when $path fails', async ({ run, path }) => {
+    const { dealId } = await seedClosedDeal(account);
+    refuse('POST', path);
+
+    await expect(run({ dealId, dealSeq: 1 })).rejects.toThrow(
+      `permission denied for ${path}`,
+    );
+  });
+
+  it.each(workers)(
+    '$name rejects an unexpected write result',
+    async ({ name, run, poolTable }) => {
+      const { dealId } = await seedClosedDeal(account);
+      stubResponse('POST', `rpc/write_${poolTable}_row`, () =>
+        Response.json('surprise'),
+      );
+
+      await expect(run({ dealId, dealSeq: 1 })).rejects.toThrow(
+        `[${name}] unexpected pool write result: surprise`,
+      );
+    },
+  );
+});
+
+describe('anonymizeClose when the deal is not won (integration)', () => {
+  it('writes no comp and logs the skip', async () => {
+    const { dealId, industry } = await seedClosedDeal(account);
+    await resolveDeal(dealId, 'lost');
+    const info = vi.spyOn(console, 'info');
+
+    await anonymizeClose({ dealId, dealSeq: 1 });
+
+    const { data: keys } = await account.admin
+      .from('comp_pool_key')
+      .select('pseudonym')
+      .eq('deal_id', dealId)
+      .throwOnError();
+    expect(keys).toEqual([]);
+    expect(await deleteAndReturnPoolRows('comp_pool', industry)).toEqual([]);
+    expect(info).toHaveBeenCalledWith(
+      `[anonymizeClose] skipping relay event; deal ${dealId} is not won`,
+    );
+    info.mockRestore();
+  });
+});
+
+describe('every pool field (integration)', () => {
+  it('recordDealActivity writes every activity_pool field, with naics3 left blank', async () => {
+    const { dealId, industry } = await seedClosedDeal(account);
+    await seedOffer(dealId, [1_250_000], 'offer.accepted');
+    await appendDealEvent(account.admin, {
+      dealId,
+      aggregateType: 'deal',
+      aggregateId: dealId,
+      eventType: 'deal.stage_changed',
+      payload: { stage: 'integration', outcome_reason: 'price too high' },
+    });
+    await resolveDeal(dealId, 'lost', 'deal_did_not_close');
+
+    await recordDealActivity({ dealId, dealSeq: 1 });
+
+    const { data: rows } = await account.admin
+      .from('activity_pool')
+      .select(Object.keys(activityWorker.emptyRow).join(', '))
+      .eq('industry_short', industry)
+      .throwOnError();
+    await deleteAndReturnPoolRows('activity_pool', industry);
+    expect(rows).toEqual([
+      {
+        region: 'ZZ',
+        naics3: null,
+        industry_short: industry,
+        created_quarter: `${today.slice(0, 4)}-Q${Math.ceil(Number(today.slice(5, 7)) / 3)}`,
+        confidence: 'verified',
+        asking_price_banded: 1_400_000,
+        loi_price_banded: 1_250_000,
+        furthest_stage: 'integration',
+        outcome: 'lost',
+        outcome_reason: 'deal_did_not_close',
+        loss_reason: 'price too high',
+      },
+    ]);
+  });
+
+  it('anonymizeClose writes every comp_pool field, with naics3 left blank', async () => {
+    const { dealId, industry } = await seedClosedDeal(account);
+    await seedOffer(dealId, [1_200_000], 'offer.accepted');
+
+    await anonymizeClose({ dealId, dealSeq: 1 });
+
+    const { data: rows } = await account.admin
+      .from('comp_pool')
+      .select(Object.keys(compWorker.emptyRow).join(', '))
+      .eq('industry_short', industry)
+      .throwOnError();
+    await deleteAndReturnPoolRows('comp_pool', industry);
+    expect(rows).toEqual([
+      {
+        region: 'ZZ',
+        naics3: null,
+        industry_short: industry,
+        close_quarter: '2025-Q1',
+        sale_price_banded: 1_200_000,
+        revenue_banded: 820_000,
+        sde_banded: 300_000,
+        sde_multiple: 4,
+        outcome: 'won',
+      },
+    ]);
+  });
+});
+
+describe('anonymizeClose with an unusual won close (integration)', () => {
+  it('stores no price multiple when the earnings round to zero', async () => {
+    const { dealId, industry } = await seedClosedDeal(account);
+    await appendDealEvent(account.admin, {
+      dealId,
+      aggregateType: 'deal',
+      aggregateId: dealId,
+      eventType: 'deal.updated',
+      payload: { sde_ttm: 4_000 },
+    });
+
+    await anonymizeClose({ dealId, dealSeq: 1 });
+
+    const { data: rows } = await account.admin
+      .from('comp_pool')
+      .select('sde_banded, sde_multiple')
+      .eq('industry_short', industry)
+      .throwOnError();
+    await deleteAndReturnPoolRows('comp_pool', industry);
+    expect(rows).toEqual([{ sde_banded: 0, sde_multiple: null }]);
+  });
+
+  it('writes a recent won close whose reason is lost_to_other_buyer', async () => {
+    const { dealId, industry } = await seedClosedDeal(account, today);
+    await appendDealEvent(account.admin, {
+      dealId,
+      aggregateType: 'deal',
+      aggregateId: dealId,
+      eventType: 'deal.stage_changed',
+      payload: { stage: 'integration', outcome_reason: 'lost_to_other_buyer' },
+    });
+
+    await anonymizeClose({ dealId, dealSeq: 1 });
+
+    expect(await deleteAndReturnPoolRows('comp_pool', industry)).toHaveLength(
+      1,
+    );
   });
 });
 

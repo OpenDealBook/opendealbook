@@ -1,6 +1,5 @@
 import {
   anonymizeCloseComp,
-  compPoolEligible,
   generatePseudonym,
   poolFingerprint,
   type ClosePoolRecord,
@@ -42,10 +41,19 @@ export async function anonymizeClose(
 ): Promise<void> {
   const client = getSupabaseServerAdminClient();
 
+  const { data: latestEvent } = await client
+    .from('deal_event')
+    .select('deal_seq')
+    .eq('deal_id', input.dealId)
+    .order('deal_seq', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+    .throwOnError();
+
   const { data: deal, error } = await client
     .from('deal')
     .select(
-      'account_id, close_date, revenue_ttm, sde_ttm, asking_price, resolution, resolution_reason, outcome_reason, created_at',
+      'account_id, close_date, revenue_ttm, sde_ttm, asking_price, resolution, created_at',
     )
     .eq('id', input.dealId)
     .maybeSingle();
@@ -61,23 +69,24 @@ export async function anonymizeClose(
     return;
   }
 
+  if (deal.resolution !== 'won') {
+    console.info(
+      `[anonymizeClose] skipping relay event; deal ${input.dealId} is not won`,
+    );
+    return;
+  }
+
   const { data: optin } = await client
     .from('comp_pool_optin')
     .select('opted_in')
     .eq('account_id', deal.account_id)
-    .maybeSingle();
+    .maybeSingle()
+    .throwOnError();
 
-  const closeDate =
-    deal.close_date ??
-    (deal.created_at ?? new Date().toISOString()).slice(0, 10);
-
-  const eligible = compPoolEligible({
-    optedIn: optin?.opted_in ?? false,
-    outcomeReason: deal.outcome_reason ?? deal.resolution_reason,
-    closeDate,
-    asOf: new Date().toISOString().slice(0, 10),
-  });
-  if (!eligible) {
+  if (!optin?.opted_in) {
+    console.info(
+      `[anonymizeClose] skipping relay event; the team of deal ${input.dealId} has not opted in`,
+    );
     return;
   }
 
@@ -95,7 +104,8 @@ export async function anonymizeClose(
     .from('deal_profile')
     .select('industry_id, location_id')
     .eq('deal_id', input.dealId)
-    .maybeSingle();
+    .maybeSingle()
+    .throwOnError();
 
   let region: string | null = null;
   if (profile?.location_id) {
@@ -103,7 +113,8 @@ export async function anonymizeClose(
       .from('location')
       .select('region')
       .eq('id', profile.location_id)
-      .maybeSingle();
+      .maybeSingle()
+      .throwOnError();
     region = location?.region ?? null;
   }
 
@@ -113,7 +124,8 @@ export async function anonymizeClose(
       .from('industry')
       .select('name')
       .eq('id', profile.industry_id)
-      .maybeSingle();
+      .maybeSingle()
+      .throwOnError();
     industryShort = industry?.name ?? null;
   }
 
@@ -121,7 +133,9 @@ export async function anonymizeClose(
     region,
     naics: null,
     industryShort,
-    closeDate,
+    closeDate:
+      deal.close_date ??
+      (deal.created_at ?? new Date().toISOString()).slice(0, 10),
     salePrice,
     revenue: deal.revenue_ttm,
     sde: deal.sde_ttm,
@@ -134,7 +148,8 @@ export async function anonymizeClose(
     .from('comp_pool_key')
     .select('pseudonym')
     .eq('deal_id', input.dealId)
-    .maybeSingle();
+    .maybeSingle()
+    .throwOnError();
 
   let pseudonym: string;
   if (existingKey) {
@@ -143,14 +158,14 @@ export async function anonymizeClose(
     const { data: sequence } = await client
       .rpc('next_pool_pseudonym_number')
       .throwOnError();
-    pseudonym = generatePseudonym({
+    const minted = generatePseudonym({
       state: anon.region ?? 'US',
       industryShortName: anon.industryShort ?? 'Business',
       sequence,
     });
-    const { data: keyWritten } = await client
-      .rpc('insert_comp_pool_key', {
-        p_pseudonym: pseudonym,
+    const { data: keyPseudonym } = await client
+      .rpc('ensure_comp_pool_key', {
+        p_pseudonym: minted,
         p_deal_id: input.dealId,
         p_account_id: deal.account_id,
         p_fingerprint: poolFingerprint({
@@ -160,16 +175,16 @@ export async function anonymizeClose(
         }),
       })
       .throwOnError();
-    if (keyWritten === false) {
+    if (keyPseudonym === null) {
       console.info(
-        `[anonymizeClose] skipping relay event; team for deal ${input.dealId} no longer exists`,
+        `[anonymizeClose] skipping relay event; deal ${input.dealId} or its team is gone`,
       );
       return;
     }
+    pseudonym = keyPseudonym;
   }
 
   const row = {
-    pseudonym,
     region: anon.region,
     naics3: anon.naics3,
     industry_short: anon.industryShort,
@@ -181,25 +196,29 @@ export async function anonymizeClose(
     outcome: anon.outcome,
   };
 
-  const { data: existingRow } = await client
-    .from('comp_pool')
-    .select('id')
-    .eq('pseudonym', pseudonym)
-    .maybeSingle();
-
-  if (existingRow) {
-    const { error: updateError } = await client
-      .from('comp_pool')
-      .update(row)
-      .eq('id', existingRow.id);
-    if (updateError) {
-      throw updateError;
-    }
-    return;
-  }
-
-  const { error: insertError } = await client.from('comp_pool').insert(row);
-  if (insertError) {
-    throw insertError;
+  const { data: writeResult } = await client
+    .rpc('write_comp_pool_row', {
+      p_pseudonym: pseudonym,
+      p_deal_id: input.dealId,
+      p_through_seq: latestEvent!.deal_seq,
+      p_row: row,
+    })
+    .throwOnError();
+  if (writeResult === 'stale') {
+    console.info(
+      `[anonymizeClose] skipping stale write; a newer run already wrote deal ${input.dealId}`,
+    );
+  } else if (writeResult === 'gone') {
+    console.info(
+      `[anonymizeClose] skipping pool write; deal ${input.dealId} or its team is gone`,
+    );
+  } else if (writeResult === 'moved') {
+    console.info(
+      `[anonymizeClose] skipping pool write; deal ${input.dealId} moved to another team`,
+    );
+  } else if (writeResult !== 'written') {
+    throw new Error(
+      `[anonymizeClose] unexpected pool write result: ${writeResult}`,
+    );
   }
 }

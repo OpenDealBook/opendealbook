@@ -55,6 +55,15 @@ export async function recordDealActivity(
 ): Promise<void> {
   const client = getSupabaseServerAdminClient();
 
+  const { data: latestEvent } = await client
+    .from('deal_event')
+    .select('deal_seq')
+    .eq('deal_id', input.dealId)
+    .order('deal_seq', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+    .throwOnError();
+
   const { data: deal, error } = await client
     .from('deal')
     .select(
@@ -78,7 +87,8 @@ export async function recordDealActivity(
     .from('deal_profile')
     .select('industry_id, location_id')
     .eq('deal_id', input.dealId)
-    .maybeSingle();
+    .maybeSingle()
+    .throwOnError();
 
   let region: string | null = null;
   if (profile?.location_id) {
@@ -86,7 +96,8 @@ export async function recordDealActivity(
       .from('location')
       .select('region')
       .eq('id', profile.location_id)
-      .maybeSingle();
+      .maybeSingle()
+      .throwOnError();
     region = location?.region ?? null;
   }
 
@@ -96,7 +107,8 @@ export async function recordDealActivity(
       .from('industry')
       .select('name')
       .eq('id', profile.industry_id)
-      .maybeSingle();
+      .maybeSingle()
+      .throwOnError();
     industryShort = industry?.name ?? null;
   }
 
@@ -125,7 +137,8 @@ export async function recordDealActivity(
     .from('activity_pool_key')
     .select('pseudonym')
     .eq('deal_id', input.dealId)
-    .maybeSingle();
+    .maybeSingle()
+    .throwOnError();
 
   let pseudonym: string;
   if (existingKey) {
@@ -134,14 +147,14 @@ export async function recordDealActivity(
     const { data: sequence } = await client
       .rpc('next_pool_pseudonym_number')
       .throwOnError();
-    pseudonym = generatePseudonym({
+    const minted = generatePseudonym({
       state: anon.region ?? 'US',
       industryShortName: anon.industryShort ?? 'Business',
       sequence,
     });
-    const { data: keyWritten } = await client
-      .rpc('insert_activity_pool_key', {
-        p_pseudonym: pseudonym,
+    const { data: keyPseudonym } = await client
+      .rpc('ensure_activity_pool_key', {
+        p_pseudonym: minted,
         p_deal_id: input.dealId,
         p_account_id: deal.account_id,
         p_fingerprint: poolFingerprint({
@@ -151,16 +164,16 @@ export async function recordDealActivity(
         }),
       })
       .throwOnError();
-    if (keyWritten === false) {
+    if (keyPseudonym === null) {
       console.info(
-        `[recordDealActivity] skipping relay event; team for deal ${input.dealId} no longer exists`,
+        `[recordDealActivity] skipping relay event; deal ${input.dealId} or its team is gone`,
       );
       return;
     }
+    pseudonym = keyPseudonym;
   }
 
   const row = {
-    pseudonym,
     region: anon.region,
     naics3: anon.naics3,
     industry_short: anon.industryShort,
@@ -174,25 +187,29 @@ export async function recordDealActivity(
     loss_reason: anon.lossReason,
   };
 
-  const { data: existingRow } = await client
-    .from('activity_pool')
-    .select('id')
-    .eq('pseudonym', pseudonym)
-    .maybeSingle();
-
-  if (existingRow) {
-    const { error: updateError } = await client
-      .from('activity_pool')
-      .update(row)
-      .eq('id', existingRow.id);
-    if (updateError) {
-      throw updateError;
-    }
-    return;
-  }
-
-  const { error: insertError } = await client.from('activity_pool').insert(row);
-  if (insertError) {
-    throw insertError;
+  const { data: writeResult } = await client
+    .rpc('write_activity_pool_row', {
+      p_pseudonym: pseudonym,
+      p_deal_id: input.dealId,
+      p_through_seq: latestEvent!.deal_seq,
+      p_row: row,
+    })
+    .throwOnError();
+  if (writeResult === 'stale') {
+    console.info(
+      `[recordDealActivity] skipping stale write; a newer run already wrote deal ${input.dealId}`,
+    );
+  } else if (writeResult === 'gone') {
+    console.info(
+      `[recordDealActivity] skipping pool write; deal ${input.dealId} or its team is gone`,
+    );
+  } else if (writeResult === 'moved') {
+    console.info(
+      `[recordDealActivity] skipping pool write; deal ${input.dealId} moved to another team`,
+    );
+  } else if (writeResult !== 'written') {
+    throw new Error(
+      `[recordDealActivity] unexpected pool write result: ${writeResult}`,
+    );
   }
 }

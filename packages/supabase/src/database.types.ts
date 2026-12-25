@@ -322,6 +322,7 @@ export type Database = {
           fingerprint: string
           id: string
           pseudonym: string
+          written_through_seq: number
         }
         Insert: {
           account_id?: string | null
@@ -330,6 +331,7 @@ export type Database = {
           fingerprint: string
           id?: string
           pseudonym: string
+          written_through_seq?: number
         }
         Update: {
           account_id?: string | null
@@ -338,6 +340,7 @@ export type Database = {
           fingerprint?: string
           id?: string
           pseudonym?: string
+          written_through_seq?: number
         }
         Relationships: [
           {
@@ -2035,6 +2038,7 @@ export type Database = {
           fingerprint: string
           id: string
           pseudonym: string
+          written_through_seq: number
         }
         Insert: {
           account_id?: string | null
@@ -2043,6 +2047,7 @@ export type Database = {
           fingerprint: string
           id?: string
           pseudonym: string
+          written_through_seq?: number
         }
         Update: {
           account_id?: string | null
@@ -2051,6 +2056,7 @@ export type Database = {
           fingerprint?: string
           id?: string
           pseudonym?: string
+          written_through_seq?: number
         }
         Relationships: [
           {
@@ -14603,6 +14609,24 @@ export type Database = {
         Args: { body: string; picks: Json; subject: string; update_id: string }
         Returns: undefined
       }
+      ensure_activity_pool_key: {
+        Args: {
+          p_account_id: string
+          p_deal_id: string
+          p_fingerprint: string
+          p_pseudonym: string
+        }
+        Returns: string
+      }
+      ensure_comp_pool_key: {
+        Args: {
+          p_account_id: string
+          p_deal_id: string
+          p_fingerprint: string
+          p_pseudonym: string
+        }
+        Returns: string
+      }
       ensure_counsel_uploads_folder: {
         Args: { deal_id: string }
         Returns: string
@@ -15912,6 +15936,24 @@ export type Database = {
         Returns: Json
       }
       withdraw_deal_update: { Args: { update_id: string }; Returns: undefined }
+      write_activity_pool_row: {
+        Args: {
+          p_deal_id: string
+          p_pseudonym: string
+          p_row: Json
+          p_through_seq: number
+        }
+        Returns: string
+      }
+      write_comp_pool_row: {
+        Args: {
+          p_deal_id: string
+          p_pseudonym: string
+          p_row: Json
+          p_through_seq: number
+        }
+        Returns: string
+      }
     }
     Enums: {
       activity_confidence: "listed" | "screened" | "verified"

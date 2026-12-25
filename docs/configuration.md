@@ -216,6 +216,24 @@ private self-hosted install (off).
 - Build the image with real `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`
   build arguments, or the browser auth UI will not load.
 - Set the `app.mfa_recovery_pepper` GUC in production.
+- Apply database migrations before you start new workers. New workers call functions that the
+  migrations add, such as `ensure_comp_pool_key`, `ensure_activity_pool_key`,
+  `write_comp_pool_row`, and `write_activity_pool_row`. If a new worker runs against the old
+  schema, those calls fail, and the event is set aside after five attempts. Old workers cannot
+  create duplicate pool keys or rows on the new schema: a duplicate is refused, and the retry uses
+  the existing one. Stop old workers soon after the migration. Until they stop, old workers can
+  still:
+  - overwrite a newer pool row.
+  - write a pool row after a team or deal is deleted.
+  - write a comp for a deal that is not won, or for a deal already keyed under its earlier team
+    that has moved to another team.
+  - overwrite the `activity_pool` row of a deal that has moved to another team.
+  - skip the comp of a won deal that closed less than two quarters ago and whose reason is
+    `lost_to_other_buyer`, without a log.
+
+  A deal moved to another team and back can lose pool writes: an event relayed while it was away
+  is skipped and not retried, and a deal first keyed under the other team is skipped from then on.
+  No app path moves deals; only direct database work can.
 - Start the Temporal worker and the scheduled workflows for comp refresh and outreach.
 - The platform is designed to self-host its backing services in-cluster; see
   [Architecture](architecture.md).

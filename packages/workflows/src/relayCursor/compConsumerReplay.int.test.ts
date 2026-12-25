@@ -85,6 +85,14 @@ describe('comp relay consumers replayed for the same event', () => {
       },
     });
 
+    await appendDealEvent(account.admin, {
+      dealId,
+      aggregateType: 'deal',
+      aggregateId: dealId,
+      eventType: 'deal.resolved',
+      payload: { resolution: 'won', resolution_reason: 'closed' },
+    });
+
     await anonymizeClose({ dealId, dealSeq: 1 });
     await anonymizeClose({ dealId, dealSeq: 1 });
 

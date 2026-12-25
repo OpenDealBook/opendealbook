@@ -155,7 +155,7 @@ export interface AnonymizedClosePool {
   salePriceBanded: number;
   revenueBanded: number;
   sdeBanded: number;
-  sdeMultiple: number;
+  sdeMultiple: number | null;
   outcome: string | null;
 }
 
@@ -172,36 +172,9 @@ export function anonymizeCloseComp(
     salePriceBanded,
     revenueBanded: roundMoney(record.revenue),
     sdeBanded,
-    sdeMultiple: salePriceBanded / sdeBanded,
+    sdeMultiple: sdeBanded === 0 ? null : salePriceBanded / sdeBanded,
     outcome: record.outcome,
   };
-}
-
-export interface CompPoolEligibilityInput {
-  optedIn: boolean;
-  outcomeReason: string | null;
-  closeDate: string;
-  asOf: string;
-}
-
-function quartersBetween(from: string, to: string): number {
-  const fromMonths =
-    Number(from.slice(0, 4)) * 12 + (Number(from.slice(5, 7)) - 1);
-  const toMonths = Number(to.slice(0, 4)) * 12 + (Number(to.slice(5, 7)) - 1);
-  return (toMonths - fromMonths) / 3;
-}
-
-export function compPoolEligible(input: CompPoolEligibilityInput): boolean {
-  if (!input.optedIn) {
-    return false;
-  }
-  if (
-    input.outcomeReason === 'lost_to_other_buyer' &&
-    quartersBetween(input.closeDate, input.asOf) < 2
-  ) {
-    return false;
-  }
-  return true;
 }
 
 export interface ClosedDealRecord {
