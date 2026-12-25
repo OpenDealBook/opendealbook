@@ -600,5 +600,54 @@ select throws_ok(
   'a workflow with runs cannot be deleted'
 );
 
+select function_privs_are(
+  'public', 'release_workflow_loop_items', array['uuid', 'text', 'jsonb'], 'service_role', array['EXECUTE'],
+  'the workers release loop items'
+);
+select function_privs_are(
+  'public', 'release_workflow_loop_items', array['uuid', 'text', 'jsonb'], 'authenticated', array[]::text[],
+  'a member cannot release loop items'
+);
+select function_privs_are(
+  'public', 'release_workflow_loop_items', array['uuid', 'text', 'jsonb'], 'anon', array[]::text[],
+  'a visitor cannot release loop items'
+);
+
+reset role;
+
+insert into public.workflow_step_run (account_id, run_id, node_id, status, output, idempotency_key, finished_at)
+values (tests.account_id('wf-co'), 'f1000000-0000-0000-0000-0000000000c1', 'items', 'succeeded',
+  '{"released": []}', 'f1000000-0000-0000-0000-0000000000c1:items:0', now());
+update public.workflow_run set loop_items_processed = 1, loop_items_total = 1
+where id = 'f1000000-0000-0000-0000-0000000000c1';
+
+select throws_ok(
+  $$ select public.release_workflow_loop_items('f1000000-0000-0000-0000-0000000000c1', 'items',
+       '[{"nodeId": "items", "context": {}, "items": [{"item": "s1"}]}]') $$,
+  '22023', null,
+  'a released item names its path'
+);
+select throws_ok(
+  $$ select public.release_workflow_loop_items('f1000000-0000-0000-0000-0000000000c1', 'items',
+       '[{"nodeId": "items", "context": {}, "items": [{"item": "s1", "path": 0}]}]') $$,
+  '22023', null,
+  'a released item path is text'
+);
+
+insert into public.workflow_step_run (account_id, run_id, node_id, status, output, idempotency_key, finished_at)
+values (tests.account_id('wf-co'), 'f1000000-0000-0000-0000-0000000000c1', 'listless', 'succeeded',
+  '{}', 'f1000000-0000-0000-0000-0000000000c1:listless:0', now());
+
+select throws_ok(
+  $$ select public.release_workflow_loop_items('f1000000-0000-0000-0000-0000000000c1', 'listless', '[]') $$,
+  '22004', null,
+  'a root loop step whose output has no released list cannot release'
+);
+select throws_ok(
+  $$ select public.release_workflow_loop_items('f1000000-0000-0000-0000-0000000000c1', 'absent', '[]') $$,
+  'P0002', null,
+  'a release needs its root loop step'
+);
+
 select * from finish();
 rollback;

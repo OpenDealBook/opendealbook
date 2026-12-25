@@ -529,7 +529,8 @@ $$;
 -- version's runs left, oldest first; then every claimed unit and the loop's own
 -- items get what is left of the run's 500, in that order. What does not fit is
 -- saved again by this run. The output says what was carried over, what resumes,
--- and how many items were saved.
+-- and how many items were saved. Locks the run before its step, the order a
+-- cancel locks them.
 create or replace function public.grant_workflow_loop_items(
   p_step_run_id uuid,
   p_root_node_id text,
@@ -552,6 +553,11 @@ declare
   v_resumes jsonb := '[]'::jsonb;
   v_output jsonb;
 begin
+  select r.* into v_run
+  from public.workflow_run r
+  join public.workflow_step_run s on s.run_id = r.id
+  where s.id = p_step_run_id
+  for update of r;
   select * into v_step from public.workflow_step_run where id = p_step_run_id for update;
   if v_step.status = 'succeeded' then
     return v_step.output;
@@ -559,7 +565,6 @@ begin
   if v_step.status <> 'running' then
     return null;
   end if;
-  select * into v_run from public.workflow_run where id = v_step.run_id for update;
   v_left := 500 - v_run.loop_items_processed;
 
   if p_root_node_id = v_step.node_id then
@@ -637,6 +642,74 @@ $$;
 
 revoke all on function public.grant_workflow_loop_items(uuid, text, jsonb, jsonb) from public, anon, authenticated;
 grant execute on function public.grant_workflow_loop_items(uuid, text, jsonb, jsonb) to service_role;
+
+-- Saves the carried-over items a run will not reach, so the next run claims
+-- them, and takes them off what the run processed. Each item path is released
+-- once, however often the release is retried. If the root step's data is
+-- already pruned, items not yet released are lost.
+create or replace function public.release_workflow_loop_items(
+  p_run_id uuid,
+  p_root_node_id text,
+  p_units jsonb
+) returns void
+  language plpgsql security definer
+  set search_path = '' as $$
+declare
+  v_run public.workflow_run;
+  v_step_id uuid;
+  v_output jsonb;
+  v_released jsonb not null := '[]';
+  v_paths jsonb;
+begin
+  if exists (
+    select from jsonb_array_elements(p_units) as unit,
+      jsonb_array_elements(unit -> 'items') as entry
+    where jsonb_typeof(entry -> 'path') is distinct from 'string'
+  ) then
+    raise exception 'every released loop item needs a text path' using errcode = '22023';
+  end if;
+  select * into v_run from public.workflow_run where id = p_run_id for update;
+  select id, output into strict v_step_id, v_output
+  from public.workflow_step_run
+  where idempotency_key = p_run_id || ':' || p_root_node_id || ':0'
+  for update;
+  if v_output is null then
+    return;
+  end if;
+  v_released := v_output -> 'released';
+
+  with pending as (
+    select
+      unit.position,
+      unit.value ->> 'nodeId' as node_id,
+      unit.value -> 'context' as context,
+      jsonb_agg(entry.value -> 'item' order by entry.position) as items,
+      jsonb_agg(entry.value -> 'path') as paths
+    from jsonb_array_elements(p_units) with ordinality as unit(value, position),
+      jsonb_array_elements(unit.value -> 'items') with ordinality as entry(value, position)
+    where not v_released ? (entry.value ->> 'path')
+    group by unit.position, unit.value
+  ), saved as (
+    insert into public.workflow_loop_saved_work
+      (account_id, workflow_id, root_node_id, node_id, items, context, saved_by_run_id)
+    select v_run.account_id, v_run.workflow_id, p_root_node_id, node_id, items, context, v_run.id
+    from pending
+    order by position
+  )
+  select coalesce(jsonb_agg(path), '[]'::jsonb) into v_paths
+  from pending, jsonb_array_elements(paths) as path;
+
+  update public.workflow_run
+  set loop_items_processed = loop_items_processed - jsonb_array_length(v_paths)
+  where id = v_run.id;
+  update public.workflow_step_run
+  set output = jsonb_set(output, '{released}', v_released || v_paths)
+  where id = v_step_id;
+end;
+$$;
+
+revoke all on function public.release_workflow_loop_items(uuid, text, jsonb) from public, anon, authenticated;
+grant execute on function public.release_workflow_loop_items(uuid, text, jsonb) to service_role;
 
 -- A newly published version starts with no saved loop work.
 create or replace function odb.drop_saved_loop_work()

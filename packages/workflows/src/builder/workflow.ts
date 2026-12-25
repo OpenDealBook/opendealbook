@@ -472,8 +472,9 @@ export async function runPublishedWorkflow({
         index: offset + position,
         tracker: { touched: false },
       }));
+      const claim: Claim = { rootNodeId: node.id, units: [] };
       if (isRoot) {
-        const carriedUnits = grant.carried.map((unit, unitIndex) => {
+        claim.units = grant.carried.map((unit, unitIndex) => {
           const start = grant.carried
             .slice(0, unitIndex)
             .reduce((sum, earlier) => sum + earlier.items.length, 0);
@@ -489,7 +490,7 @@ export async function runPublishedWorkflow({
               })),
           };
         });
-        claims.push({ rootNodeId: node.id, units: carriedUnits });
+        claims.push(claim);
       }
 
       let completed = true;
@@ -500,7 +501,7 @@ export async function runPublishedWorkflow({
           index: position,
           tracker: { touched: false },
         }));
-        claims.at(-1)!.units.push({
+        claim.units.push({
           nodeId: resume.nodeId,
           context: resume.context,
           items: entries.map((entry) => ({

@@ -6,6 +6,13 @@ import {
   provisionAccount,
   type IntegrationAccount,
 } from '../../test-support/integration-harness';
+import {
+  insertRun,
+  loopItemCounts,
+  publishVersion,
+  saveLoopWork,
+  type WorkflowSetup,
+} from '../../test-support/workflow-runs';
 
 const temporal = vi.hoisted(() => ({
   open: new Set<string>(),
@@ -332,18 +339,14 @@ async function createUser(label: string): Promise<string> {
   return data.user!.id;
 }
 
+const setup = (): WorkflowSetup => ({
+  admin: owner.admin,
+  teamId,
+  workflowId,
+});
+
 async function publish(graph: WorkflowGraph): Promise<void> {
-  await owner.admin
-    .from('workflow_version')
-    .insert({
-      account_id: teamId,
-      workflow_id: workflowId,
-      schema_version: 1,
-      graph,
-      published_at: new Date().toISOString(),
-      published_by: owner.userId,
-    })
-    .throwOnError();
+  await publishVersion(setup(), graph, owner.userId);
 }
 
 async function notificationCounts(
@@ -1850,16 +1853,6 @@ describe('a merge (integration)', () => {
 
 type LoopOutput = { items: unknown[]; processed: number; total: number };
 
-async function loopBudget(runId: string) {
-  const { data } = await owner.admin
-    .from('workflow_run')
-    .select('loop_items_processed, loop_items_total')
-    .eq('id', runId)
-    .single()
-    .throwOnError();
-  return data;
-}
-
 async function savedWork() {
   const { data } = await owner.admin
     .from('workflow_loop_saved_work')
@@ -1961,7 +1954,7 @@ describe('a loop (integration)', () => {
         items: offered[first]!.slice(0, 500),
       },
     });
-    expect(await loopBudget(first)).toEqual({
+    expect(await loopItemCounts(owner.admin, first)).toEqual({
       loop_items_processed: 500,
       loop_items_total: 502,
     });
@@ -2015,7 +2008,7 @@ describe('a loop (integration)', () => {
         processed: 500,
         total,
       });
-      expect(await loopBudget(runId)).toEqual({
+      expect(await loopItemCounts(owner.admin, runId)).toEqual({
         loop_items_processed: 500,
         loop_items_total: total,
       });
@@ -2426,7 +2419,7 @@ describe('the 500 loop items a run may process (integration)', () => {
     const runId = await runToEnd();
 
     expect(await runStatus(runId)).toBe('succeeded');
-    expect(await loopBudget(runId)).toEqual({
+    expect(await loopItemCounts(owner.admin, runId)).toEqual({
       loop_items_processed: 500,
       loop_items_total: 502,
     });
@@ -2458,7 +2451,7 @@ describe('the 500 loop items a run may process (integration)', () => {
     expect(await notificationCounts('Sub A a2')).toEqual(everyManagerOnce());
     expect(await notificationCounts('Sub B b1')).toEqual(everyManagerOnce());
     expect(await notificationCounts('Sub A a1')).toEqual(everyManagerOnce());
-    expect(await loopBudget(second)).toEqual({
+    expect(await loopItemCounts(owner.admin, second)).toEqual({
       loop_items_processed: 500,
       loop_items_total: 503,
     });
@@ -2486,36 +2479,6 @@ describe('the 500 loop items a run may process (integration)', () => {
   });
 });
 
-async function insertRun(graph: unknown, schemaVersion = 2): Promise<string> {
-  const { data: version } = await owner.admin
-    .from('workflow_version')
-    .insert({
-      account_id: teamId,
-      workflow_id: workflowId,
-      schema_version: schemaVersion,
-      graph: graph as WorkflowGraph,
-      published_at: new Date().toISOString(),
-      published_by: owner.userId,
-    })
-    .select('id')
-    .single()
-    .throwOnError();
-  const { data: run } = await owner.admin
-    .from('workflow_run')
-    .insert({
-      account_id: teamId,
-      workflow_id: workflowId,
-      version_id: version.id,
-      trigger_kind: 'manual',
-      trigger_ref: crypto.randomUUID(),
-      trigger_node_id: 'start',
-    })
-    .select('id')
-    .single()
-    .throwOnError();
-  return run.id;
-}
-
 async function runRecord(runId: string) {
   const { data } = await owner.admin
     .from('workflow_run')
@@ -2532,21 +2495,16 @@ async function saveWork(input: {
   items: unknown[];
   steps: Record<string, unknown>;
 }): Promise<string> {
-  const { runId: savedBy } = await runManually();
-  await setRunStatus(savedBy, 'failed');
-  await owner.admin
-    .from('workflow_loop_saved_work')
-    .insert({
-      account_id: teamId,
-      workflow_id: workflowId,
-      root_node_id: input.rootNodeId,
-      node_id: input.nodeId,
-      items: input.items as never,
-      context: { input: {}, steps: input.steps } as never,
-      saved_by_run_id: savedBy,
-    })
-    .throwOnError();
-  return savedBy;
+  const { runId: savedByRunId } = await runManually();
+  await setRunStatus(savedByRunId, 'failed');
+  await saveLoopWork(setup(), {
+    rootNodeId: input.rootNodeId,
+    nodeId: input.nodeId,
+    items: input.items,
+    context: { input: {}, steps: input.steps },
+    savedByRunId,
+  });
+  return savedByRunId;
 }
 
 describe('paths that cannot arrive (integration)', () => {
@@ -2645,7 +2603,14 @@ describe('bookkeeping that keeps failing (integration)', () => {
   });
 
   it('fails a run whose graph cannot be read', async () => {
-    const runId = await insertRun({ nodes: 'not a list', edges: [] });
+    const runId = await insertRun(
+      setup(),
+      await publishVersion(
+        setup(),
+        { nodes: 'not a list', edges: [] },
+        owner.userId,
+      ),
+    );
 
     await runPublishedWorkflow({ runId });
 
@@ -2713,7 +2678,7 @@ describe('recording a step failure (integration)', () => {
     const again = await executeWorkflowStep(execution);
 
     expect(again).toEqual(first);
-    expect(await loopBudget(runId)).toEqual({
+    expect(await loopItemCounts(owner.admin, runId)).toEqual({
       loop_items_processed: 3,
       loop_items_total: 3,
     });
@@ -2821,6 +2786,112 @@ describe('carried-over loop items (integration)', () => {
         claimed_by_run_id: null,
       },
     ]);
+  });
+
+  it('puts claimed items back under their own loop when two top-level loops run', async () => {
+    await publish({
+      nodes: [
+        trigger,
+        { id: 'alpha', type: 'loop', config: { items: [{ subs: [] }] } },
+        {
+          id: 'alphaInner',
+          type: 'loop',
+          config: { items: '{{steps.alpha.item.subs}}' },
+        },
+        notify('alphaSub', 'Alpha {{steps.alphaInner.item}}'),
+        { id: 'beta', type: 'loop', config: { items: ['b1'] } },
+        notify('betaEach', 'Beta {{steps.beta.item}}'),
+      ],
+      edges: [
+        edge('start', 'alpha'),
+        exit('alpha', 'each', 'alphaInner'),
+        exit('alphaInner', 'each', 'alphaSub'),
+        edge('start', 'beta'),
+        exit('beta', 'each', 'betaEach'),
+      ],
+    });
+    for (const items of [['r1'], ['r2']]) {
+      await saveWork({
+        rootNodeId: 'alpha',
+        nodeId: 'alphaInner',
+        items,
+        steps: { start: {}, alpha: { item: { subs: [] }, index: 0 } },
+      });
+    }
+    const { runId } = await runManually();
+    const alphaClaimed = Promise.withResolvers<void>();
+    const betaClaimed = Promise.withResolvers<void>();
+    temporal.fault = async (activity, input) => {
+      if (activity !== 'executeWorkflowStep') {
+        return;
+      }
+      const nodeId = (input as { node: { id: string } }).node.id;
+      if (nodeId === 'beta') {
+        await alphaClaimed.promise;
+      }
+      if (nodeId === 'betaEach') {
+        betaClaimed.resolve();
+      }
+      if (nodeId === 'alphaSub') {
+        alphaClaimed.resolve();
+        await betaClaimed.promise;
+        await cancelWorkflowRun({ accountId: teamId, runId });
+      }
+    };
+
+    await runPublishedWorkflow({ runId });
+
+    const { data: released } = await owner.admin
+      .from('workflow_loop_saved_work')
+      .select('root_node_id, node_id, items')
+      .eq('saved_by_run_id', runId)
+      .throwOnError();
+    expect(released).toEqual([
+      { root_node_id: 'alpha', node_id: 'alphaInner', items: ['r2'] },
+    ]);
+  });
+
+  it('ends failed and drops its unreached carried items when its root loop step data was pruned before the failure', async () => {
+    await publish(loopGraph({ items: ['f1'] }));
+    await saveWork({
+      rootNodeId: 'items',
+      nodeId: 'items',
+      items: ['s1', 's2'],
+      steps: { start: {} },
+    });
+    const { runId } = await runManually();
+    let bookkeepingFaulted = false;
+    temporal.fault = async (activity, input) => {
+      if (
+        activity === 'executeWorkflowStep' &&
+        (input as { node: { id: string } }).node.id === 'each'
+      ) {
+        await owner.admin
+          .from('workflow_step_run')
+          .update({ output: null })
+          .eq('idempotency_key', `${runId}:items:0`)
+          .throwOnError();
+        throw new Error('step failed');
+      }
+      if (activity === 'failWorkflowStep' && !bookkeepingFaulted) {
+        bookkeepingFaulted = true;
+        throw new Error('database unavailable');
+      }
+    };
+
+    await runPublishedWorkflow({ runId });
+
+    expect(await runRecord(runId)).toEqual({
+      status: 'failed',
+      error: 'database unavailable',
+    });
+    expect(
+      (await savedWork()).filter((row) => row.saved_by_run_id === runId),
+    ).toEqual([]);
+    expect(await loopItemCounts(owner.admin, runId)).toEqual({
+      loop_items_processed: 3,
+      loop_items_total: 3,
+    });
   });
 
   it('puts claimed items back when the run fails before reaching them, and its retry leaves them for the next run', async () => {

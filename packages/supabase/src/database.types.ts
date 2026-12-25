@@ -15241,6 +15241,10 @@ export type Database = {
         Args: { p_entity_number: string; p_state: string }
         Returns: boolean
       }
+      release_workflow_loop_items: {
+        Args: { p_root_node_id: string; p_run_id: string; p_units: Json }
+        Returns: undefined
+      }
       replace_mfa_recovery_codes: {
         Args: { p_codes: string[] }
         Returns: undefined

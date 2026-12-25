@@ -235,5 +235,11 @@ private self-hosted install (off).
   is skipped and not retried, and a deal first keyed under the other team is skipped from then on.
   No app path moves deals; only direct database work can.
 - Start the Temporal worker and the scheduled workflows for comp refresh and outreach.
+- Apply the database migrations before you start new workers, because new workers
+  call database functions that the migrations add. While old and new workers run
+  together, old workers can still save a run's unreached loop items twice, file
+  the items of a second top-level loop under the first, and leave a failed run
+  whose loop step data was pruned showing "running", as older versions did. This
+  ends when the old workers stop, so count runs stuck that way only after that.
 - The platform is designed to self-host its backing services in-cluster; see
   [Architecture](architecture.md).

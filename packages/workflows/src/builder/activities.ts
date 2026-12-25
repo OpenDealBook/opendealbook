@@ -741,50 +741,11 @@ export async function releaseLoopItems(input: {
     items: { item: Json; path: string }[];
   }[];
 }): Promise<void> {
-  const admin = getSupabaseServerAdminClient();
-  const { data: rootStep } = await admin
-    .from('workflow_step_run')
-    .select('id, output, workflow_run(account_id, workflow_id)')
-    .eq('idempotency_key', `${input.runId}:${input.rootNodeId}:0`)
-    .single()
-    .throwOnError();
-  const output = loopOutputSchema.parse(rootStep.output);
-  const alreadyReleased = new Set(output.released);
-  const units = input.units
-    .map((unit) => ({
-      ...unit,
-      items: unit.items.filter((entry) => !alreadyReleased.has(entry.path)),
-    }))
-    .filter((unit) => unit.items.length > 0);
-
-  if (units.length === 0) {
-    return;
-  }
-  await admin
-    .from('workflow_loop_saved_work')
-    .insert(
-      units.map((unit) => ({
-        account_id: rootStep.workflow_run.account_id,
-        workflow_id: rootStep.workflow_run.workflow_id,
-        root_node_id: input.rootNodeId,
-        node_id: unit.nodeId,
-        items: unit.items.map((entry) => entry.item),
-        context: unit.context,
-        saved_by_run_id: input.runId,
-      })),
-    )
-    .throwOnError();
-  await admin
-    .from('workflow_step_run')
-    .update({
-      output: {
-        ...output,
-        released: [
-          ...output.released,
-          ...units.flatMap((unit) => unit.items.map((entry) => entry.path)),
-        ],
-      },
+  await getSupabaseServerAdminClient()
+    .rpc('release_workflow_loop_items', {
+      p_run_id: input.runId,
+      p_root_node_id: input.rootNodeId,
+      p_units: input.units,
     })
-    .eq('id', rootStep.id)
     .throwOnError();
 }
