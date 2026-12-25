@@ -1,6 +1,6 @@
 'use client';
 
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useRouter } from 'next/navigation';
 
@@ -32,6 +32,7 @@ export function MessageWithAttachments({
   discardWording,
   send,
   onSent,
+  onPendingChange,
   signInPath,
   children,
 }: {
@@ -44,6 +45,7 @@ export function MessageWithAttachments({
   discardWording: string;
   send: (documentIds: string[]) => Promise<ActionResult<unknown>>;
   onSent: () => void;
+  onPendingChange?: (isPending: boolean) => void;
   signInPath?: string;
   children: ReactNode;
 }) {
@@ -60,6 +62,7 @@ export function MessageWithAttachments({
   const isUnsent = isTyped || uploads.queue.length > 0;
 
   useUnsentWork(isUnsent);
+  useEffect(() => onPendingChange?.(isPending), [onPendingChange, isPending]);
   const blocker = sendBlocker(uploads.queue);
   const cannotSend =
     isPending ||

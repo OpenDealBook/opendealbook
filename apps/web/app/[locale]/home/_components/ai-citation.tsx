@@ -7,8 +7,8 @@ import { useParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 
 import {
-  citationLabel,
   citationRange,
+  citationTitle,
   type DocumentCitation,
 } from '@odb/ai/citations';
 import type { AnswerPart } from '@odb/ai/parts';
@@ -129,7 +129,7 @@ export function Citation({
                 })
               }
             >
-              {rangeOnly ? citationRange(citation) : citationLabel(citation)}
+              {rangeOnly ? citationRange(citation) : citationTitle(citation)}
               <FromScan citation={citation} />
             </button>
           </Badge>

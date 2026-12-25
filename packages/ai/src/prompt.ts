@@ -1,4 +1,4 @@
-import type { DocumentCitation } from './citations';
+import { type DocumentCitation, oneLine } from './citations';
 
 export const RECENT_MESSAGES = 10;
 
@@ -44,7 +44,7 @@ export function attachmentLines(
   return [
     ...attachments.map(
       ({ documentId, name, version }) =>
-        `${withoutTags(name)} v${version}, document ${documentId}`,
+        `${withoutTags(oneLine(name))} v${version}, document ${documentId}`,
     ),
     ...(skipped > 0
       ? [

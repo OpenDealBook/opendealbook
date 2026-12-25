@@ -13,6 +13,8 @@ import {
   citationLabel,
   type CitedDocument,
   type DocumentCitation,
+  escapedForLabel,
+  oneLine,
 } from './citations';
 import type { AnswerPart } from './parts';
 import { parseStoredCitations } from './stored-citations';
@@ -175,6 +177,36 @@ const documentIdArg = z
   .guid({ error: 'a document id' })
   .describe('The document id from search_documents or list_documents.');
 
+async function resolveSheetName<C>(
+  reads: DocumentReads<C>,
+  context: C,
+  document: CitedDocument,
+  sheet: string,
+): Promise<string> {
+  const sheets = (await reads.listSheets(context, document.documentId)).map(
+    (row) => row.sheet,
+  );
+  if (sheets.includes(sheet)) {
+    return sheet;
+  }
+  const printed = sheets.filter((name) => oneLine(name) === sheet);
+  const [named, ...alsoNamed] =
+    printed.length > 0
+      ? printed
+      : sheets.filter((name) => escapedForLabel(name) === sheet);
+  if (!named) {
+    throw new ToolError(
+      `${oneLine(document.documentName)} has no sheet "${oneLine(sheet)}".`,
+    );
+  }
+  if (alsoNamed.length > 0) {
+    throw new ToolError(
+      `In ${oneLine(document.documentName)}, "${sheet}" matches more than one sheet.`,
+    );
+  }
+  return named;
+}
+
 function readTools<C>(reads: DocumentReads<C>) {
   const searchDocuments = documentTool({
     name: 'search_documents',
@@ -239,7 +271,7 @@ function readTools<C>(reads: DocumentReads<C>) {
         const [first] = data;
         if (!first) {
           throw new ToolError(
-            `${document.documentName} has no text on pages ${args.from_page}-${args.to_page}.`,
+            `${oneLine(document.documentName)} has no text on pages ${args.from_page}-${args.to_page}.`,
           );
         }
         const passages = data.map((row) => ({
@@ -269,24 +301,26 @@ function readTools<C>(reads: DocumentReads<C>) {
       }),
       run: async (context: C, args) => {
         const document = await reads.citedDocument(context, args.document_id);
-        const sheets = await reads.listSheets(context, args.document_id);
-        if (!sheets.some(({ sheet }) => sheet === args.sheet)) {
-          throw new ToolError(
-            `${document.documentName} has no sheet "${args.sheet}".`,
-          );
-        }
+        const sheet = await resolveSheetName(
+          reads,
+          context,
+          document,
+          args.sheet,
+        );
         if (!A1_RANGE.test(args.a1_range)) {
           throw new ToolError(`"${args.a1_range}" is not an A1 range.`);
         }
-        const data = await reads.readSheetRange(context, args);
+        const data = await reads.readSheetRange(context, { ...args, sheet });
         const [first] = data;
         if (!first) {
-          throw new ToolError(`${args.sheet}!${args.a1_range} holds no cells.`);
+          throw new ToolError(
+            `${oneLine(sheet)}!${args.a1_range} holds no cells.`,
+          );
         }
         const passages = data.map((row) => ({
           citation: {
             ...document,
-            sheet: args.sheet,
+            sheet,
             cellRange: row.cell_range,
             excerpt: excerptOf(row.text),
             fromOcr: row.from_ocr,
@@ -330,8 +364,8 @@ function readTools<C>(reads: DocumentReads<C>) {
           const extent =
             row.sheets === null
               ? `${row.page_count} pages`
-              : `sheets: ${row.sheets.join(', ')}`;
-          return `${row.name} v${row.version}, document ${row.document_id}, ${extent}`;
+              : `sheets: ${row.sheets.map(oneLine).join(', ')}`;
+          return `${oneLine(row.name)} v${row.version}, document ${row.document_id}, ${extent}`;
         });
         if (count > data.length) {
           lines.push(
@@ -361,8 +395,10 @@ function readTools<C>(reads: DocumentReads<C>) {
         return {
           content:
             data.length === 0
-              ? `${document.documentName} has no sheets.`
-              : data.map((row) => `${row.sheet}: ${row.used_range}`).join('\n'),
+              ? `${oneLine(document.documentName)} has no sheets.`
+              : data
+                  .map((row) => `${oneLine(row.sheet)}: ${row.used_range}`)
+                  .join('\n'),
           citations: [],
         };
       },
@@ -539,10 +575,21 @@ const showDocument = documentTool({
     }),
   run: async (context: DocumentToolContext, { document_id, ...shown }) => {
     const document = await dealReads.citedDocument(context, document_id);
+    const sheet =
+      shown.sheet === undefined
+        ? {}
+        : {
+            sheet: await resolveSheetName(
+              dealReads,
+              context,
+              document,
+              shown.sheet,
+            ),
+          };
     return {
-      content: `Card ready for ${document.documentName} v${document.version}.`,
+      content: `Card ready for ${oneLine(document.documentName)} v${document.version}.`,
       citations: [],
-      part: { kind: 'document', v: 1, ...document, ...shown },
+      part: { kind: 'document', v: 1, ...document, ...shown, ...sheet },
     };
   },
 });

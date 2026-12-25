@@ -300,5 +300,45 @@
       "unfinished": "This check didn't finish."
     },
     "followUpSent": "Follow-up sent to the seller"
+  },
+  "lenderAskDraft": {
+    "draft": "Draft a reply with AI",
+    "redraft": "Redraft with AI",
+    "drafting": "Drafting a reply from the deal documents",
+    "ready": "The draft is ready. It appears once your reply is sent.",
+    "confirmReplace": "Replace your reply with the AI draft?",
+    "replace": "Replace with the draft",
+    "keep": "Keep my reply",
+    "notFound": "The documents do not answer this request.",
+    "askSeller": "Ask the seller about this",
+    "dismiss": "Dismiss",
+    "files": "Files the draft relies on, to attach if they help:",
+    "download": "Download {name}",
+    "onlyLabels": "Only citation labels are left, and they are removed before sending. Write a reply first.",
+    "connectionLost": "The connection dropped before the draft finished. Try again.",
+    "ended": {
+      "closed": "This request is closed, so it gets no AI draft.",
+      "withdrawn": "This request was withdrawn, so it gets no AI draft.",
+      "refused": "This request is closed or withdrawn, so it gets no AI draft."
+    },
+    "reopens": {
+      "closed": "This request is closed. Sending your reply reopens it.",
+      "withdrawn": "This request was withdrawn. Sending your reply reopens it."
+    },
+    "noDraft": {
+      "credits_ran_out": "Your team is out of AI credits, so there is no draft.",
+      "failed": "The AI could not draft a reply. Try again."
+    },
+    "errors": {
+      "notMade": "The draft could not be made. Try again.",
+      "unauthenticated": "You are signed out. Sign in again to draft a reply.",
+      "askNotFound": "This request is no longer here.",
+      "teamReadOnly": "Your team is read-only, so it cannot draft replies.",
+      "connectAiProvider": "Connect an AI provider in team settings to draft replies.",
+      "formAsk": "A form gets no AI draft.",
+      "attachmentsProcessing": "The files on this request are still being processed. Try again in a minute.",
+      "alreadyRunning": "A draft of this request is already running.",
+      "saveFailed": "The draft could not be saved. Try again."
+    }
   }
 }

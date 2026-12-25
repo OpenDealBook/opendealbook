@@ -1,9 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import { useRouter } from 'next/navigation';
 
+import { useTranslations } from 'next-intl';
+
+import { withoutDraftLabels } from '@odb/ai/citations';
 import type { ActionResult } from '@odb/lender-rooms/actions/refusal.ts';
 import {
   closeAskAsInternal,
@@ -40,6 +43,12 @@ import { Textarea } from '@odb/ui/textarea';
 import { cn } from '@odb/ui/utils';
 
 import { AskTheSeller } from './ask-the-seller';
+import {
+  type ComposerDraft,
+  type DraftControl,
+  LenderAskDraft,
+  markDraft,
+} from './lender-ask-draft';
 import { type FaqPrefill, LenderFaqAdd } from './lender-faq-add';
 import { LenderFileLink } from './lender-file-link';
 import {
@@ -51,6 +60,7 @@ import { teamSignInPath } from './lender-wording';
 interface Request {
   kind: Enums<'lender_ask_kind'>;
   id: string;
+  title: string;
   status: Enums<'lender_ask_status'>;
   return_route: Enums<'lender_return_route'> | null;
 }
@@ -179,6 +189,7 @@ function ReturnCompletedForm({
 export function LenderRequestThread({
   roomId,
   privateFolderId,
+  canDraft,
   request,
   thread,
   fulfilmentFileIds,
@@ -188,6 +199,7 @@ export function LenderRequestThread({
 }: {
   roomId: string;
   privateFolderId: string;
+  canDraft: boolean;
   request: Request;
   thread: ThreadEntry[];
   fulfilmentFileIds: Record<string, string>;
@@ -196,14 +208,29 @@ export function LenderRequestThread({
   faq: { dealId: string; faqPath: string; prefill: FaqPrefill } | null;
 }) {
   const router = useRouter();
+  const t = useTranslations('lenderAskDraft');
   const { problem, isPending, attempt } = useAttempt();
   const [body, setBody] = useState('');
+  const [draft, setDraft] = useState<ComposerDraft | null>(null);
+  const [repliesSent, setRepliesSent] = useState(0);
+  const [hasDrafted, setHasDrafted] = useState(false);
+  const [isOnlyLabels, setIsOnlyLabels] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+  const draftControl = useRef<DraftControl>(null);
+  const pendingChanged = useCallback((sending: boolean) => {
+    setIsSending(sending);
+    if (!sending) {
+      draftControl.current?.sendSettled();
+    }
+  }, []);
 
   const run: Run = (action, onAccepted) =>
     attempt(action, () => {
       onAccepted?.();
       router.refresh();
     });
+
+  const replyBody = hasDrafted ? withoutDraftLabels(body) : body;
 
   return (
     <div className={'flex flex-col gap-6'}>
@@ -295,7 +322,38 @@ export function LenderRequestThread({
         <LenderFormSignature formId={request.id} signatures={signatures} />
       ) : null}
 
-      <section className={'flex max-w-3xl flex-col gap-2'}>
+      <section
+        className={'flex max-w-3xl flex-col gap-2'}
+        onSubmitCapture={(event) => {
+          const onlyLabels = body.trim() !== '' && replyBody.trim() === '';
+          setIsOnlyLabels(onlyLabels);
+          if (onlyLabels) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
+      >
+        {request.kind === 'ask' ? (
+          <LenderAskDraft
+            ref={draftControl}
+            roomId={roomId}
+            ask={{
+              id: request.id,
+              title: request.title,
+              status: request.status,
+            }}
+            canDraft={canDraft}
+            composerText={body}
+            draftInComposer={draft}
+            repliesSent={repliesSent}
+            isSending={isSending}
+            onFill={(filled) => {
+              setDraft(filled);
+              setBody(filled.text);
+              setHasDrafted(true);
+            }}
+          />
+        ) : null}
         <MessageWithAttachments
           signInPath={teamSignInPath}
           roomId={roomId}
@@ -307,7 +365,7 @@ export function LenderRequestThread({
           discardWording={'Discard your reply?'}
           send={(documentIds) => {
             const reply = {
-              ...(body.trim() ? { body } : {}),
+              ...(replyBody.trim() ? { body: replyBody } : {}),
               documentIds,
             };
 
@@ -315,15 +373,39 @@ export function LenderRequestThread({
               ? replyToAskAsInternal({ askId: request.id, ...reply })
               : replyToFormAsInternal({ formId: request.id, ...reply });
           }}
-          onSent={() => setBody('')}
+          onPendingChange={pendingChanged}
+          onSent={() => {
+            if (draft) {
+              void markDraft(draft.id, 'used');
+            }
+            setDraft(null);
+            setHasDrafted(false);
+            setBody('');
+            setRepliesSent((count) => count + 1);
+          }}
         >
           <Label htmlFor={'request-reply'}>Reply</Label>
           <Textarea
             id={'request-reply'}
             value={body}
-            onChange={(event) => setBody(event.target.value)}
+            readOnly={isSending}
+            onChange={(event) => {
+              if (event.target.value.trim() === '') {
+                if (draft) {
+                  void markDraft(draft.id, 'discarded');
+                }
+                setDraft(null);
+              }
+              setBody(event.target.value);
+              setIsOnlyLabels(false);
+            }}
           />
         </MessageWithAttachments>
+        {isOnlyLabels ? (
+          <p role={'alert'} className={'text-destructive text-sm'}>
+            {t('onlyLabels')}
+          </p>
+        ) : null}
         {request.kind === 'ask' ? (
           <p className={'text-muted-foreground text-sm'}>
             Files you attach fulfil this request and land in this lender&apos;s

@@ -127,6 +127,18 @@ describe('AiAnswer', () => {
     );
   });
 
+  it('names a cited document and sheet as they really are', () => {
+    render(
+      'Churn is low [model (final).xlsx v1, Churn (a)!A1:C9].',
+      [{ ...CELLS, documentName: 'model [final].xlsx', sheet: 'Churn [a]' }],
+      { 'doc-model': 1 },
+    );
+
+    expect(buttons().map((button) => button.textContent)).toEqual([
+      'model [final].xlsx v1, Churn [a]!A1:C9',
+    ]);
+  });
+
   it('opens the cited document at its first page or at its sheet', () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     render(

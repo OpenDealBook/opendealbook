@@ -138,4 +138,45 @@ describe('keptCitations', () => {
       citations: [{ ...read[0], pageFrom: 2, pageTo: 2 }],
     });
   });
+
+  const bracketed = { ...read[0]!, documentName: 'Lease [final].pdf' };
+
+  it('keeps a label whose document name was escaped, citing the real name', () => {
+    const answer = 'Rent [Lease (final).pdf v1, p. 2].';
+
+    expect(keptCitations(answer, [bracketed])).toEqual({
+      answer,
+      citations: [{ ...bracketed, pageFrom: 2, pageTo: 2 }],
+    });
+  });
+
+  it('cites the first document read when two names are escaped to the same label', () => {
+    const plain = {
+      ...read[0]!,
+      documentId: 'd2',
+      documentName: 'Lease (final).pdf',
+    };
+
+    expect(
+      keptCitations('[Lease (final).pdf v1, p. 2]', [bracketed, plain])
+        .citations,
+    ).toEqual([{ ...bracketed, pageFrom: 2, pageTo: 2 }]);
+  });
+
+  it('keeps a label whose sheet name was escaped, citing the real sheet', () => {
+    const cells = {
+      documentId: 'd3',
+      documentName: 'model.xlsx',
+      version: 1,
+      fromOcr: false,
+      sheet: 'P&L [a]',
+      cellRange: 'A1:C9',
+    };
+    const answer = 'Rent [model.xlsx v1, P&L (a)!B2].';
+
+    expect(keptCitations(answer, [cells])).toEqual({
+      answer,
+      citations: [{ ...cells, cellRange: 'B2' }],
+    });
+  });
 });

@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 
-import { citationLabel } from '@odb/ai/citations';
+import { citationTitle } from '@odb/ai/citations';
 import type { CounselAnswerCheck as Check } from '@odb/seller-rooms/questions/queries.ts';
 import { Badge } from '@odb/ui/badge';
 
@@ -20,7 +20,7 @@ function Result({ dealId, check }: { dealId: string; check: Check }) {
     return finding.citations.map((citation, index) => (
       <Badge key={index} asChild variant={'secondary'}>
         <a href={counselFilePath(dealId, citation.documentId)}>
-          {citationLabel(citation)}
+          {citationTitle(citation)}
           {citation.fromOcr ? (
             <>
               <span className={'sr-only'}>{', '}</span>

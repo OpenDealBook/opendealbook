@@ -189,4 +189,30 @@ describe('SellerQuestions', () => {
       withCheck(check).querySelector('[data-answer-check]')!.textContent,
     ).toBe("This check didn't finish.");
   });
+
+  it('names a cited document and sheet as they really are', () => {
+    const document = withCheck({
+      overall: 'contradicted',
+      findings: [
+        {
+          claim: 'Churn is under 5%',
+          verdict: 'contradicted',
+          citations: [
+            {
+              documentId: 'doc1',
+              documentName: 'Customers [final].xlsx',
+              version: 1,
+              fromOcr: false,
+              sheet: 'Churn [a]',
+              cellRange: 'B2',
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(document.querySelector('[data-claim] a')?.textContent).toBe(
+      'Customers [final].xlsx v1, Churn [a]!B2',
+    );
+  });
 });

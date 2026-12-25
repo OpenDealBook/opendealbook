@@ -383,3 +383,217 @@ describe('list_documents', () => {
     expect(orders).toEqual(['name.asc,document_id.asc']);
   });
 });
+
+describe('names with line breaks and brackets', () => {
+  const DOCUMENT_ID = '00000000-0000-0000-0000-000000000001';
+
+  function workbook(name: string, sheets: string[], cells = true) {
+    const read: string[] = [];
+    const reads = {
+      citedDocument: async () => ({
+        documentId: DOCUMENT_ID,
+        documentName: name,
+        version: 1,
+      }),
+      readPages: async () => [],
+      listSheets: async () =>
+        sheets.map((sheet) => ({ sheet, used_range: 'A1:B2' })),
+      readSheetRange: async (_context, args) => {
+        read.push(args.sheet);
+        return cells
+          ? [
+              {
+                cell_range: 'B2',
+                formulas: '',
+                from_ocr: false,
+                segment_id: 'segment-1',
+                text: 'B2: 4%',
+                truncated: false,
+              },
+            ]
+          : [];
+      },
+      listDocuments: async () => ({
+        data: [
+          {
+            document_id: DOCUMENT_ID,
+            name,
+            version: 1,
+            page_count: 0,
+            sheets,
+          },
+        ],
+        count: 1,
+      }),
+    } as Partial<DocumentReads<null>> as DocumentReads<null>;
+    const { run } = scopedToolSet(reads);
+    return {
+      read,
+      run,
+      call: (tool: string, input: object) =>
+        run(null, {
+          id: 'call-0',
+          name: tool,
+          input: { document_id: DOCUMENT_ID, ...input },
+        }),
+    };
+  }
+
+  function card(name: string, sheets: string[], input: object) {
+    const client = createClient<Database>('http://localhost', 'key', {
+      auth: { persistSession: false },
+      global: {
+        fetch: async (url) =>
+          Response.json(
+            new URL(String(url)).pathname.endsWith('/rpc/list_sheets')
+              ? sheets.map((sheet) => ({ sheet, used_range: 'A1:B2' }))
+              : [{ id: DOCUMENT_ID, name, version: 1 }],
+          ),
+      },
+    });
+    return answerTools.run(
+      { client, dealId: 'deal' },
+      {
+        id: 'call-0',
+        name: 'show_document',
+        input: { document_id: DOCUMENT_ID, ...input },
+      },
+    );
+  }
+
+  it('lists a document and its sheets on one line', async () => {
+    const { run } = workbook('Rent\nroll.xlsx', ['Units\r\n2026', 'Notes']);
+
+    expect(
+      (await run(null, { id: 'call-0', name: 'list_documents', input: {} }))
+        .content,
+    ).toBe(
+      `Rent roll.xlsx v1, document ${DOCUMENT_ID}, sheets: Units  2026, Notes`,
+    );
+  });
+
+  it('lists sheets on one line', async () => {
+    const { call } = workbook('Rent roll.xlsx', ['Units\u20282026']);
+
+    expect((await call('list_sheets', {})).content).toBe('Units 2026: A1:B2');
+  });
+
+  it.each([
+    [
+      'read_document_pages',
+      { from_page: 1, to_page: 2 },
+      [],
+      'Rent roll.xlsx has no text on pages 1-2.',
+    ],
+    ['list_sheets', {}, [], 'Rent roll.xlsx has no sheets.'],
+    [
+      'read_sheet_range',
+      { sheet: 'Q9', a1_range: 'A1' },
+      ['Units'],
+      'Rent roll.xlsx has no sheet "Q9".',
+    ],
+  ])(
+    'names the document on one line when %s fails',
+    async (tool, input, sheets, message) => {
+      const { call } = workbook('Rent\nroll.xlsx', sheets);
+
+      expect((await call(tool, input)).content).toBe(message);
+    },
+  );
+
+  it('names the sheet on one line when a range holds no cells', async () => {
+    const { call } = workbook('Rent roll.xlsx', ['Units\n2026'], false);
+
+    expect(
+      (await call('read_sheet_range', { sheet: 'Units 2026', a1_range: 'A1' }))
+        .content,
+    ).toBe('Units 2026!A1 holds no cells.');
+  });
+
+  it('reads and cites the real sheet named by its label', async () => {
+    const { read, call } = workbook('Rent roll.xlsx', ['Units [a]']);
+
+    const result = await call('read_sheet_range', {
+      sheet: 'Units (a)',
+      a1_range: 'B2',
+    });
+
+    expect(read).toEqual(['Units [a]']);
+    expect(result.citations).toMatchObject([{ sheet: 'Units [a]' }]);
+  });
+
+  it('reads the sheet named exactly over one whose label is the same', async () => {
+    const { read, call } = workbook('Rent roll.xlsx', [
+      'Units [a]',
+      'Units (a)',
+    ]);
+
+    await call('read_sheet_range', { sheet: 'Units (a)', a1_range: 'B2' });
+
+    expect(read).toEqual(['Units (a)']);
+  });
+
+  it('says which name two sheets share when both have the label', async () => {
+    const { read, call } = workbook('Rent roll.xlsx', [
+      'Units [a]',
+      'Units (a]',
+    ]);
+
+    const result = await call('read_sheet_range', {
+      sheet: 'Units (a)',
+      a1_range: 'B2',
+    });
+
+    expect(read).toEqual([]);
+    expect(result).toMatchObject({
+      content: 'In Rent roll.xlsx, "Units (a)" matches more than one sheet.',
+      isError: true,
+    });
+  });
+
+  it('reads a sheet by the name list_sheets prints for it', async () => {
+    const { read, call } = workbook('Rent roll.xlsx', ['Units [a]\nb']);
+
+    await call('read_sheet_range', { sheet: 'Units [a] b', a1_range: 'B2' });
+
+    expect(read).toEqual(['Units [a]\nb']);
+  });
+
+  it('reads the sheet printed as the name before one whose label matches it', async () => {
+    const { read, call } = workbook('Rent roll.xlsx', ['X\ty[1]', 'X\ty(1)']);
+
+    await call('read_sheet_range', { sheet: 'X y(1)', a1_range: 'B2' });
+
+    expect(read).toEqual(['X\ty(1)']);
+  });
+
+  it('names a missing sheet on one line', async () => {
+    const { call } = workbook('Rent roll.xlsx', ['Units']);
+
+    expect(
+      (await call('read_sheet_range', { sheet: 'Q\n9', a1_range: 'B2' }))
+        .content,
+    ).toBe('Rent roll.xlsx has no sheet "Q 9".');
+  });
+
+  it('opens a card at the real sheet named by its label', async () => {
+    expect(
+      (await card('Rent roll.xlsx', ['Units [a]'], { sheet: 'Units (a)' }))
+        .part,
+    ).toMatchObject({ sheet: 'Units [a]' });
+  });
+
+  it('makes no card for a sheet the workbook lacks', async () => {
+    expect(await card('Rent\nroll.xlsx', ['Units'], { sheet: 'Q9' })).toEqual({
+      content: 'Rent roll.xlsx has no sheet "Q9".',
+      isError: true,
+      citations: [],
+    });
+  });
+
+  it('names the document of a card on one line', async () => {
+    expect((await card('Rent\nroll.xlsx', [], { page: 1 })).content).toBe(
+      'Card ready for Rent roll.xlsx v1.',
+    );
+  });
+});

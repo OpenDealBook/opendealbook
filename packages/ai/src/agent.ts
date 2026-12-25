@@ -8,7 +8,11 @@ import {
   type ToolDefinition,
 } from '@odb/workflows/team-ai';
 
-import type { DocumentCitation } from './citations';
+import {
+  BRACKETED_TEXT,
+  type DocumentCitation,
+  escapedForLabel,
+} from './citations';
 import type { AnswerPart } from './parts';
 import {
   answerTools,
@@ -16,6 +20,8 @@ import {
   type DocumentToolResult,
   partTools,
 } from './tools';
+
+const CITATION_SHAPE = /. v\d+, ./;
 
 const TOOL_ROUNDS = 8;
 const CALLS_PER_TURN = 5;
@@ -25,8 +31,6 @@ const TOO_MANY_PARTS = `An answer holds at most ${MOST_PARTS} cards; place the o
 const UNEXPECTED_FAILURE = 'The question could not be answered';
 const NO_ANSWER = 'The AI returned no answer';
 const TEAM_READ_ONLY = 'Team is read-only';
-const BRACKETED = / ?\[([^[\]\n\r\u2028\u2029]+)\]/g;
-const CITATION_SHAPE = /. v\d+, ./;
 const PAGE_LABEL = /^(.+) v(\d+), p\. (\d+)(?:-(\d+))?$/;
 const CELL_RANGE = /!([A-Z]+\d+(?::[A-Z]+\d+)?)$/;
 const SHEET_LABEL = /^(.+) v(\d+), (.+)$/;
@@ -149,7 +153,7 @@ function within(cited: CitedRange, read: DocumentCitation): boolean {
       inside([cited.pageFrom, cited.pageTo], [read.pageFrom, read.pageTo])
     );
   }
-  if (!('sheet' in read) || read.sheet !== cited.sheet) {
+  if (!('sheet' in read) || escapedForLabel(read.sheet) !== cited.sheet) {
     return false;
   }
   const citedCells = cellSpans(cited.cellRange);
@@ -198,7 +202,7 @@ function citationOf(
   const { documentName, version, cited } = parsed;
   const source = read.find(
     (citation) =>
-      citation.documentName === documentName &&
+      escapedForLabel(citation.documentName) === documentName &&
       citation.version === version &&
       within(cited, citation),
   );
@@ -210,12 +214,13 @@ function citationOf(
       excerpt: source.excerpt,
       fromOcr: source.fromOcr,
       ...cited,
+      ...('sheet' in source ? { sheet: source.sheet } : {}),
     }
   );
 }
 
 export function citationLabelsIn(text: string): string[] {
-  return [...text.matchAll(BRACKETED)]
+  return [...text.matchAll(BRACKETED_TEXT)]
     .map(([, label]) => label!)
     .filter((label) => CITATION_SHAPE.test(label));
 }
@@ -225,7 +230,7 @@ export function keptCitations(
   read: DocumentCitation[],
 ): { answer: string; citations: DocumentCitation[] } {
   const cited = new Map<string, DocumentCitation>();
-  const answer = text.replace(BRACKETED, (whole, label: string) => {
+  const answer = text.replace(BRACKETED_TEXT, (whole, label: string) => {
     if (!CITATION_SHAPE.test(label)) {
       return whole;
     }

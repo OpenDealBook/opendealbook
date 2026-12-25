@@ -41,6 +41,7 @@ import {
 import { PageHeader, PageTitle } from '@odb/ui/page-header';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@odb/ui/tabs';
 
+import { canDraftReplies } from './lender-draft-access';
 import { LenderFaqManager } from './lender-faq-manage';
 import { LenderFaqSubnav } from './lender-faq-subnav';
 import { managesDeal } from './lender-manages-deal';
@@ -389,14 +390,17 @@ export async function LenderRequestPage({
       ? await getAsk(client, requestId)
       : await getForm(client, requestId);
 
-  const [thread, listing, signatures, faqPrefill] = await Promise.all([
-    loadThread(client, request),
-    loadDealTeamListing(roomId),
-    kind === 'form' ? listFormSignatures(client, requestId) : [],
-    kind === 'ask' && canAddToFaq(request)
-      ? prefillFaqEntry(client, requestId)
-      : null,
-  ]);
+  const [thread, listing, signatures, faqPrefill, canDraft] = await Promise.all(
+    [
+      loadThread(client, request),
+      loadDealTeamListing(roomId),
+      kind === 'form' ? listFormSignatures(client, requestId) : [],
+      kind === 'ask' && canAddToFaq(request)
+        ? prefillFaqEntry(client, requestId)
+        : null,
+      kind === 'ask' && canDraftReplies(client, address.dealId),
+    ],
+  );
 
   return (
     <main className={'flex min-w-0 flex-col gap-6 p-4 md:p-8'}>
@@ -424,9 +428,11 @@ export async function LenderRequestPage({
       <LenderRequestThread
         roomId={roomId}
         privateFolderId={listing.private.id}
+        canDraft={canDraft}
         request={{
           kind,
           id: request.id,
+          title: request.title,
           status: request.status,
           return_route: request.return_route,
         }}

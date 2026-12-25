@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 
+import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ThreadEntry } from '@odb/lender-rooms/requests-ui/thread.ts';
 
+import messages from '../../../../messages/en.json';
 import { LenderRequestInbox } from './lender-request-inbox';
 import { LenderRequestThread } from './lender-request-thread';
 import {
@@ -157,45 +159,61 @@ const faq = {
   },
 };
 
+function showThread(
+  props: Omit<
+    Parameters<typeof LenderRequestThread>[0],
+    'roomId' | 'privateFolderId' | 'canDraft' | 'packageFolders'
+  >,
+) {
+  show(
+    <NextIntlClientProvider locale={'en'} messages={messages}>
+      <LenderRequestThread
+        roomId={ROOM}
+        privateFolderId={'own'}
+        canDraft
+        packageFolders={packageFolders}
+        {...props}
+      />
+    </NextIntlClientProvider>,
+  );
+}
+
 function showAsk(
   status: 'open' | 'answered' | 'closed' = 'open',
   addToFaq: typeof faq | null = null,
 ) {
-  show(
-    <LenderRequestThread
-      roomId={ROOM}
-      privateFolderId={'own'}
-      request={{ kind: 'ask', id: ASK, status, return_route: null }}
-      thread={[lenderMessage, ourFiles]}
-      fulfilmentFileIds={{ 'doc-rent-roll': 'ask-file-1' }}
-      packageFolders={packageFolders}
-      signatures={[]}
-      faq={addToFaq}
-    />,
-  );
+  showThread({
+    request: {
+      kind: 'ask',
+      id: ASK,
+      title: 'Rent roll',
+      status,
+      return_route: null,
+    },
+    thread: [lenderMessage, ourFiles],
+    fulfilmentFileIds: { 'doc-rent-roll': 'ask-file-1' },
+    signatures: [],
+    faq: addToFaq,
+  });
 }
 
 function showForm(
   returnRoute: 'upload' | 'esign',
   signatures: Parameters<typeof LenderRequestThread>[0]['signatures'] = [],
 ) {
-  show(
-    <LenderRequestThread
-      roomId={ROOM}
-      privateFolderId={'own'}
-      request={{
-        kind: 'form',
-        id: FORM,
-        status: 'open',
-        return_route: returnRoute,
-      }}
-      thread={[blankForm]}
-      fulfilmentFileIds={{}}
-      packageFolders={packageFolders}
-      signatures={signatures}
-      faq={null}
-    />,
-  );
+  showThread({
+    request: {
+      kind: 'form',
+      id: FORM,
+      title: 'Personal financial statement',
+      status: 'open',
+      return_route: returnRoute,
+    },
+    thread: [blankForm],
+    fulfilmentFileIds: {},
+    signatures,
+    faq: null,
+  });
 }
 
 async function pickFolder(label: string, value: string) {

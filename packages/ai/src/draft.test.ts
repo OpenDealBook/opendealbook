@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { keptCitations } from './agent';
 import { citationLabel, type DocumentCitation } from './citations';
 import { lenderAskDraft, sellerLeak } from './draft';
 import { roomTools } from './room-tools';
@@ -126,6 +127,22 @@ describe('lenderAskDraft', () => {
     expect(mode.system).toMatch(/read them first/i);
   });
 
+  it('lists an attachment with a line break in its name on one line', () => {
+    expect(
+      prepared({
+        ask: {
+          ...ask,
+          attachments: [
+            { documentId: 'doc-1', name: 'Lease\n[final].pdf', version: 2 },
+          ],
+        },
+      }).blocks.at(-1),
+    ).toEqual({
+      role: 'attachments',
+      text: 'Lease [final].pdf v2, document doc-1',
+    });
+  });
+
   it('says one attachment could not be read when only that one is skipped', () => {
     expect(
       prepared({ ask: { ...ask, skippedAttachments: 1 } }).blocks.at(-1),
@@ -222,6 +239,18 @@ describe('submit_draft', () => {
       citations: [cimPage1, pnlCells],
       notFound: false,
     });
+  });
+
+  it('accepts a draft that cites a document whose name was escaped', () => {
+    const lease = { ...cimPage1, documentName: 'Lease [final].pdf' };
+    const draft = 'Revenue was 1.4 million [Lease (final).pdf v1, p. 1].';
+
+    expect(
+      prepared({ ask: { ...ask, sellerAnswers: [] } }).mode.finish.accept(
+        { draft },
+        (label) => keptCitations(`[${label}]`, [lease]).citations[0],
+      ),
+    ).toEqual({ value: { body: draft, citations: [lease], notFound: false } });
   });
 
   it('rejects a found draft that cites no document when no FAQ entry was read', () => {
