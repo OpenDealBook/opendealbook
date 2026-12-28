@@ -696,9 +696,7 @@ describe('DealAskPanel', () => {
       sse('error', { error: 'Stored text may change', code: 'save_failed' }),
     );
 
-    expect(alert()).toBe(
-      'The answer was lost before it could be saved. Check the history shortly.',
-    );
+    expect(alert()).toBe('The answer could not be saved. Ask again.');
   });
 
   it.each([
@@ -801,6 +799,139 @@ describe('DealAskPanel', () => {
     expect(textarea().value).toBe('What was revenue?');
     expect(button('Ask')!.disabled).toBe(false);
   });
+
+  it.each([
+    [
+      'the run crashes',
+      sse('error', { error: 'Something went wrong', code: 'stream_failed' }),
+    ],
+    [
+      'the answer cannot be saved',
+      sse('error', {
+        error: 'The answer could not be saved',
+        code: 'save_failed',
+      }),
+    ],
+    ['the stream cannot be read', 'event: done\ndata: this is not json\n\n'],
+  ])(
+    'puts the question back when %s, unless something new was typed',
+    async (_, frame) => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      render();
+      const first = streamed();
+      await ask('What was revenue?', first.response);
+      expect(textarea().value).toBe('');
+
+      await first.send(frame);
+
+      expect(textarea().value).toBe('What was revenue?');
+
+      const second = streamed();
+      await ask('What was revenue?', second.response);
+      type('And margins?');
+
+      await second.send(frame);
+
+      expect(textarea().value).toBe('And margins?');
+      logged.mockRestore();
+    },
+  );
+
+  it.each([
+    ['emptied', '', 'What was revenue?'],
+    ['replaced', 'And margins?', 'And margins?'],
+    ['replaced with spaces', '  ', '  '],
+  ])(
+    'puts a refused question back only into an empty box, after the box was %s',
+    async (_, typed, expected) => {
+      render();
+      let refuse!: (response: Response) => void;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          () =>
+            new Promise<Response>((resolve) => {
+              refuse = resolve;
+            }),
+        ),
+      );
+      type('What was revenue?');
+      await act(async () => {
+        button('Ask')!.click();
+      });
+      type(typed);
+
+      await act(async () => {
+        refuse(
+          Response.json(
+            { error: 'Refused', code: 'already_running' },
+            { status: 409 },
+          ),
+        );
+      });
+
+      expect(textarea().value).toBe(expected);
+    },
+  );
+
+  it.each([
+    [
+      'the run crashes',
+      (stream: ReturnType<typeof streamed>) =>
+        stream.send(sse('error', { error: 'x', code: 'stream_failed' })),
+    ],
+    [
+      'the connection drops',
+      (stream: ReturnType<typeof streamed>) =>
+        stream.fail(new TypeError('network error')),
+    ],
+  ])(
+    'puts the question back only in the thread it was asked in when %s',
+    async (_, ending) => {
+      render({
+        questions: [
+          asked({ id: 'q-1', thread_id: 'thread-1', question: 'Thread one?' }),
+          asked({
+            id: 'q-0',
+            thread_id: 'thread-0',
+            question: 'Thread zero?',
+            created_at: new Date(NOW - 120_000).toISOString(),
+          }),
+        ],
+      });
+      const left = streamed();
+      await ask('Follow-up in one?', left.response);
+      act(() => button('Thread zero?Nov 2, 2026')!.click());
+
+      await ending(left);
+
+      expect(textarea().value).toBe('');
+      expect(alert()).not.toBeNull();
+
+      act(() => button('Thread one?Nov 2, 2026')!.click());
+      const revisited = streamed();
+      await ask('Follow-up in one?', revisited.response);
+      act(() => button('Thread zero?Nov 2, 2026')!.click());
+      act(() => button('Thread one?Nov 2, 2026')!.click());
+
+      await ending(revisited);
+
+      expect(textarea().value).toBe('Follow-up in one?');
+    },
+  );
+
+  it.each(['failed', 'credits_ran_out'] as const)(
+    'leaves the box empty when the question is done as %s',
+    async (status) => {
+      render();
+      const stream = streamed();
+      await ask('And margins?', stream.response);
+
+      await stream.send(sse('done', finished({ status, answer: null })));
+
+      expect(textarea().value).toBe('');
+    },
+  );
 
   it('says the connection was lost when the stream breaks mid-answer', async () => {
     render();

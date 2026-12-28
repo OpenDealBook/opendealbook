@@ -214,6 +214,12 @@ export function DealAskPanel({
   async function ask(question: string) {
     const from = chosen;
     const controller = new AbortController();
+    const showErrorAndRestoreQuestion = (message: string) => {
+      setError(message);
+      if (openThread.current === from) {
+        setDraft((typed) => typed || question);
+      }
+    };
     inFlight.current = controller;
     setError(null);
     setAsking({ threadId, question, progress: null });
@@ -233,7 +239,7 @@ export function DealAskPanel({
         const refused = (await response.json().catch(() => {
           throw new ConnectionLost();
         })) as { code: string };
-        setError(refusal(refused.code));
+        showErrorAndRestoreQuestion(refusal(refused.code));
       } else {
         setDraft('');
         let answered = false;
@@ -260,7 +266,7 @@ export function DealAskPanel({
             }
           } else {
             answered = true;
-            setError(refusal(data.code));
+            showErrorAndRestoreQuestion(refusal(data.code));
           }
         }
         if (!answered) {
@@ -272,11 +278,10 @@ export function DealAskPanel({
         return;
       }
       if (failure instanceof ConnectionLost) {
-        setError(t('connectionLost'));
-        setDraft((typed) => typed || question);
+        showErrorAndRestoreQuestion(t('connectionLost'));
       } else {
         console.error(failure);
-        setError(t('errors.unknown'));
+        showErrorAndRestoreQuestion(t('errors.unknown'));
       }
     }
     if (controller.signal.aborted) {

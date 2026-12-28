@@ -128,7 +128,7 @@
       "threadNotFound": "This thread no longer exists. Start a new one.",
       "empty": "Type a question first.",
       "signedOut": "Your session ended. Sign in again.",
-      "notSaved": "The answer was lost before it could be saved. Check the history shortly.",
+      "notSaved": "The answer could not be saved. Ask again.",
       "unknown": "Something went wrong asking that question. Try again."
     },
     "promote": {

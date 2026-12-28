@@ -24,6 +24,7 @@ import {
 const world = vi.hoisted(() => ({
   client: null as unknown as SupabaseClient,
   adminCrashes: false,
+  saveRefused: false,
 }));
 
 vi.mock('@odb/supabase/server', async (importOriginal) => {
@@ -37,7 +38,19 @@ vi.mock('@odb/supabase/server', async (importOriginal) => {
         world.adminCrashes = false;
         throw new Error('The admin client is down');
       }
-      return original.getSupabaseServerAdminClient();
+      const admin = original.getSupabaseServerAdminClient();
+      if (!world.saveRefused) {
+        return admin;
+      }
+      world.saveRefused = false;
+      return Object.assign(Object.create(admin), {
+        from: (table: 'deal_ai_question') => ({
+          update: (values: object) =>
+            admin
+              .from(table)
+              .update({ ...values, no_such_column: true } as object),
+        }),
+      });
     },
   };
 });
@@ -243,7 +256,16 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   world.client = team.user;
+  world.adminCrashes = false;
+  world.saveRefused = false;
   provider.received.length = 0;
+  provider.reply.delayMs = 0;
+  await team.admin
+    .from('deal_ai_question')
+    .update({ status: 'failed', finished_at: new Date().toISOString() })
+    .eq('asked_by', team.userId)
+    .eq('status', 'running')
+    .throwOnError();
   await team.admin
     .from('outreach_setting')
     .update({ ai_monthly_credit_cap: 10000 })
@@ -1003,7 +1025,103 @@ describe('POST /api/ai/deal-question', () => {
     expect(provider.received).toEqual([]);
   });
 
-  it('ends the stream with an error when the outcome cannot be saved, leaving the question to expire', async () => {
+  it('marks the question failed, and says it was not saved, when the save is refused', async () => {
+    const threadId = await newThread();
+    scripted(textTurn('Revenue was 1.4 million.'));
+    world.saveRefused = true;
+
+    const received = await events(
+      await post({ dealId, threadId, question: 'Revenue?' }),
+    );
+
+    expect(received).toEqual([
+      {
+        event: 'error',
+        data: { error: 'The answer could not be saved', code: 'save_failed' },
+      },
+    ]);
+    const { data: question } = await team.admin
+      .from('deal_ai_question')
+      .select('status, answer, finished_at')
+      .eq('thread_id', threadId)
+      .single()
+      .throwOnError();
+    expect(question).toEqual({
+      status: 'failed',
+      answer: 'The question could not be answered',
+      finished_at: expect.any(String),
+    });
+  });
+
+  const notSaved = {
+    event: 'error',
+    data: { error: 'The answer could not be saved', code: 'save_failed' },
+  };
+  const crashed = {
+    event: 'error',
+    data: { error: 'Something went wrong', code: 'stream_failed' },
+  };
+
+  it.each([
+    [
+      'answers',
+      () => scripted(textTurn('Revenue was 1.4 million.')),
+      async () => {},
+      notSaved,
+    ],
+    ['finds no answer', () => scripted(textTurn('')), async () => {}, notSaved],
+    [
+      'runs out of credits',
+      () =>
+        scripted(
+          toolTurn('list_documents', {}),
+          textTurn('Revenue was 1.4 million.'),
+        ),
+      async () => {
+        await team.admin
+          .from('outreach_setting')
+          .update({ ai_monthly_credit_cap: 0 })
+          .eq('account_id', team.accountId)
+          .throwOnError();
+      },
+      notSaved,
+    ],
+    [
+      'crashes',
+      () => scripted(textTurn('Revenue was 1.4 million.')),
+      async () => {
+        world.adminCrashes = true;
+      },
+      crashed,
+    ],
+  ])(
+    'does not change a question already swept as failed when its run then %s',
+    async (_case, arrange, onceSwept, heard) => {
+      const threadId = await newThread();
+      arrange();
+      provider.reply.delayMs = 2000;
+
+      const response = await post({ dealId, threadId, question: 'Revenue?' });
+      await vi.waitFor(() => expect(provider.received).toHaveLength(1));
+      provider.reply.delayMs = 0;
+      const { data: swept } = await team.admin
+        .from('deal_ai_question')
+        .update({ status: 'failed', finished_at: new Date().toISOString() })
+        .eq('thread_id', threadId)
+        .select('*')
+        .single()
+        .throwOnError();
+      await onceSwept();
+      const received = await events(response);
+
+      expect(received.filter(({ event }) => event !== 'progress')).toEqual([
+        heard,
+      ]);
+      expect(await savedQuestion(swept.id)).toEqual(swept);
+    },
+  );
+
+  it('ends the stream with an error when the question was deleted before its outcome was saved', async () => {
     const threadId = await newThread();
     scripted(textTurn('Nothing found.'));
     provider.reply.delayMs = 2000;

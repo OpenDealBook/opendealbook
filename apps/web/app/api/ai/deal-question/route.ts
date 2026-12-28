@@ -23,7 +23,7 @@ import {
 } from '@odb/workflows/team-ai';
 
 import { withoutNul } from '../_lib/ai-run';
-import { eventStream } from '../_lib/sse';
+import { eventStream, OutcomeNotSaved } from '../_lib/sse';
 import type { DealQuestionRefusal } from './codes';
 import { progressOf } from './progress';
 
@@ -244,6 +244,7 @@ export async function POST(request: Request) {
           .from('deal_ai_question')
           .update(saved(outcome))
           .eq('id', questionId)
+          .eq('status', 'running')
           .select(DONE_COLUMNS)
           .single();
       if (notSaved) {
@@ -251,10 +252,9 @@ export async function POST(request: Request) {
           { error: notSaved, questionId },
           'Deal AI question could not be saved',
         );
-        send('error', { error: NOT_SAVED, code: 'save_failed' });
-      } else {
-        send('done', finished);
+        throw new OutcomeNotSaved(NOT_SAVED);
       }
+      send('done', finished);
     },
     async () => {
       await getSupabaseServerAdminClient()
@@ -265,6 +265,7 @@ export async function POST(request: Request) {
           finished_at: new Date().toISOString(),
         })
         .eq('id', questionId)
+        .eq('status', 'running')
         .throwOnError();
     },
     { questionId },

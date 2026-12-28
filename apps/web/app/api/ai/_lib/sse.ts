@@ -6,9 +6,11 @@ function sseFrame(event: string, data: unknown): Uint8Array {
   );
 }
 
+export class OutcomeNotSaved extends Error {}
+
 export function eventStream(
   run: (send: (event: string, data: unknown) => void) => Promise<void>,
-  onCrash: () => Promise<void>,
+  markFailed: () => Promise<void>,
   context: Record<string, string>,
 ): Response {
   let open = true;
@@ -22,20 +24,24 @@ export function eventStream(
       };
       void run(send)
         .catch(async (error: unknown) => {
-          getLogger().error(
-            { error, ...context },
-            'An AI event stream crashed',
-          );
-          send('error', {
-            error: 'Something went wrong',
-            code: 'stream_failed',
-          });
-          await onCrash().catch((markError: unknown) => {
+          if (!(error instanceof OutcomeNotSaved)) {
             getLogger().error(
-              { error: markError, ...context },
-              'A crashed AI event stream could not be marked failed',
+              { err: error, ...context },
+              'An AI event stream crashed',
+            );
+          }
+          await markFailed().catch((markError: unknown) => {
+            getLogger().error(
+              { err: markError, ...context },
+              'An AI run could not be marked failed',
             );
           });
+          send(
+            'error',
+            error instanceof OutcomeNotSaved
+              ? { error: error.message, code: 'save_failed' }
+              : { error: 'Something went wrong', code: 'stream_failed' },
+          );
         })
         .finally(() => {
           if (open) {

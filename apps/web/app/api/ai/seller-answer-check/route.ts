@@ -27,7 +27,7 @@ import {
   unfinishedColumns,
   withoutNul,
 } from '../_lib/ai-run';
-import { eventStream } from '../_lib/sse';
+import { eventStream, OutcomeNotSaved } from '../_lib/sse';
 import { progressOf } from '../deal-question/progress';
 
 export const runtime = 'nodejs';
@@ -267,6 +267,7 @@ export async function POST(request: Request) {
           .from('seller_answer_check')
           .update(saved(outcome))
           .eq('id', checkId)
+          .eq('status', 'running')
           .select(DONE_COLUMNS)
           .single();
       if (notSaved) {
@@ -274,10 +275,9 @@ export async function POST(request: Request) {
           { error: notSaved, checkId },
           'Seller answer check could not be saved',
         );
-        send('error', { error: NOT_SAVED, code: 'save_failed' });
-      } else {
-        send('done', finished);
+        throw new OutcomeNotSaved(NOT_SAVED);
       }
+      send('done', finished);
     },
     async () => {
       await getSupabaseServerAdminClient()
@@ -288,6 +288,7 @@ export async function POST(request: Request) {
           finished_at: new Date().toISOString(),
         })
         .eq('id', checkId)
+        .eq('status', 'running')
         .throwOnError();
     },
     { checkId },

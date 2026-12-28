@@ -22,6 +22,7 @@ const world = vi.hoisted(() => ({
   client: null as unknown as SupabaseClient,
   adminCrashes: 0,
   draftCrashes: false,
+  saveRefused: false,
 }));
 
 vi.mock('@odb/ai/server', async (importOriginal) => {
@@ -49,7 +50,19 @@ vi.mock('@odb/supabase/server', async (importOriginal) => {
         world.adminCrashes -= 1;
         throw new Error('The admin client is down');
       }
-      return original.getSupabaseServerAdminClient();
+      const admin = original.getSupabaseServerAdminClient();
+      if (!world.saveRefused) {
+        return admin;
+      }
+      world.saveRefused = false;
+      return Object.assign(Object.create(admin), {
+        from: (table: 'lender_ask_ai_draft') => ({
+          update: (values: object) =>
+            admin
+              .from(table)
+              .update({ ...values, no_such_column: true } as object),
+        }),
+      });
     },
   };
 });
@@ -390,6 +403,8 @@ beforeEach(async () => {
   vi.useRealTimers();
   world.client = team.user;
   world.draftCrashes = false;
+  world.adminCrashes = 0;
+  world.saveRefused = false;
   provider.received.length = 0;
   provider.reply.status = 200;
   provider.reply.delayMs = 0;
@@ -1099,7 +1114,7 @@ describe('POST /api/ai/lender-ask-draft', () => {
     });
   });
 
-  it('ends the stream with an error when the outcome cannot be saved', async () => {
+  it('ends the stream with an error when the ask was deleted before its outcome was saved', async () => {
     const askId = await lenderAsk();
     scripted(toolTurn('submit_draft', { draft: 'Hi.', notFound: true }));
     provider.reply.delayMs = 2000;
@@ -1117,6 +1132,85 @@ describe('POST /api/ai/lender-ask-draft', () => {
       },
     ]);
   });
+
+  const notSaved = {
+    event: 'error',
+    data: { error: 'The draft could not be saved', code: 'save_failed' },
+  };
+  const crashed = {
+    event: 'error',
+    data: { error: 'Something went wrong', code: 'stream_failed' },
+  };
+
+  it.each([
+    [
+      'submits a draft',
+      () =>
+        scripted(toolTurn('submit_draft', { draft: 'Hi.', notFound: true })),
+      async () => {},
+      notSaved,
+    ],
+    [
+      'stops without submitting',
+      () => scripted(textTurn('Nothing to submit.')),
+      async () => {},
+      notSaved,
+    ],
+    [
+      'runs out of credits',
+      () =>
+        scripted(
+          toolTurn('list_documents', {}),
+          toolTurn('submit_draft', { draft: 'Hi.', notFound: true }),
+        ),
+      async () => {
+        await team.admin
+          .from('outreach_setting')
+          .update({ ai_monthly_credit_cap: 0 })
+          .eq('account_id', team.accountId)
+          .throwOnError();
+      },
+      notSaved,
+    ],
+    [
+      'crashes',
+      () =>
+        scripted(toolTurn('submit_draft', { draft: 'Hi.', notFound: true })),
+      async () => {
+        world.adminCrashes = 1;
+      },
+      crashed,
+    ],
+  ])(
+    'does not change a draft already swept as interrupted when its run then %s',
+    async (_case, arrange, onceSwept, heard) => {
+      const askId = await lenderAsk();
+      arrange();
+      provider.reply.delayMs = 2000;
+
+      const response = await post({ askId });
+      await vi.waitFor(() => expect(provider.received).toHaveLength(1));
+      provider.reply.delayMs = 0;
+      const { data: swept } = await team.admin
+        .from('lender_ask_ai_draft')
+        .update({
+          status: 'failed',
+          failure_reason: 'interrupted',
+          finished_at: new Date().toISOString(),
+        })
+        .eq('ask_id', askId)
+        .select('*')
+        .single()
+        .throwOnError();
+      await onceSwept();
+      const received = await events(response);
+
+      expect(received.filter(({ event }) => event !== 'progress')).toEqual([
+        heard,
+      ]);
+      expect(await savedDraft(swept.id)).toEqual(swept);
+    },
+  );
 
   it('ends the stream with a generic error and marks the draft failed when the run crashes', async () => {
     const askId = await lenderAsk();
@@ -1161,6 +1255,30 @@ describe('POST /api/ai/lender-ask-draft', () => {
     });
     expect(saved.finished_at).not.toBeNull();
     expect(provider.received).toEqual([]);
+  });
+
+  it('marks the draft failed, and says it was not saved, when the save is refused', async () => {
+    const askId = await lenderAsk();
+    scripted(toolTurn('submit_draft', { draft: 'Hi.', notFound: true }));
+    world.saveRefused = true;
+
+    const received = await events(await post({ askId }));
+
+    expect(received).toEqual([
+      { event: 'progress', data: { kind: 'working' } },
+      {
+        event: 'error',
+        data: { error: 'The draft could not be saved', code: 'save_failed' },
+      },
+    ]);
+    const [draft] = await draftsOf(askId);
+    const saved = await savedDraft(draft!.id);
+    expect(saved).toMatchObject({
+      status: 'failed',
+      failure_reason: 'failed',
+      body: null,
+    });
+    expect(saved.finished_at).not.toBeNull();
   });
 
   it('refuses a second draft of an ask while the same person has one running', async () => {

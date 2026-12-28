@@ -21,6 +21,7 @@ import {
 const world = vi.hoisted(() => ({
   client: null as unknown as SupabaseClient,
   adminCrashes: 0,
+  saveRefused: false,
 }));
 
 vi.mock('@odb/supabase/server', async (importOriginal) => {
@@ -34,7 +35,19 @@ vi.mock('@odb/supabase/server', async (importOriginal) => {
         world.adminCrashes -= 1;
         throw new Error('The admin client is down');
       }
-      return original.getSupabaseServerAdminClient();
+      const admin = original.getSupabaseServerAdminClient();
+      if (!world.saveRefused) {
+        return admin;
+      }
+      world.saveRefused = false;
+      return Object.assign(Object.create(admin), {
+        from: (table: 'seller_answer_check') => ({
+          update: (values: object) =>
+            admin
+              .from(table)
+              .update({ ...values, no_such_column: true } as object),
+        }),
+      });
     },
   };
 });
@@ -280,8 +293,11 @@ beforeAll(async () => {
 beforeEach(async () => {
   vi.useRealTimers();
   world.client = team.user;
+  world.adminCrashes = 0;
+  world.saveRefused = false;
   provider.received.length = 0;
   provider.reply.status = 200;
+  provider.reply.delayMs = 0;
   await team.admin
     .from('outreach_setting')
     .update({ ai_monthly_credit_cap: 10000 })
@@ -596,7 +612,7 @@ describe('POST /api/ai/seller-answer-check', () => {
     });
   });
 
-  it('ends the stream with an error when the outcome cannot be saved', async () => {
+  it('ends the stream with an error when the answer was deleted before its outcome was saved', async () => {
     const { messageIds } = await sellerThread(team, roomId, [
       ['seller', 'Revenue was 1.4 million.'],
     ]);
@@ -621,6 +637,111 @@ describe('POST /api/ai/seller-answer-check', () => {
       },
     ]);
   });
+
+  it('marks the check failed, and says it was not saved, when the save is refused', async () => {
+    const { messageIds } = await sellerThread(team, roomId, [
+      ['seller', 'Revenue was 1.4 million.'],
+    ]);
+    scripted(toolTurn('submit_check', { noClaims: true }));
+    world.saveRefused = true;
+
+    const received = await events(await post({ messageId: messageIds[0] }));
+
+    expect(received).toEqual([
+      { event: 'progress', data: { kind: 'working' } },
+      {
+        event: 'error',
+        data: { error: 'The check could not be saved', code: 'save_failed' },
+      },
+    ]);
+    const [check] = await checksOf(messageIds[0]!);
+    const saved = await savedCheck(check!.id);
+    expect(saved).toMatchObject({
+      status: 'failed',
+      failure_reason: 'failed',
+      overall: null,
+    });
+    expect(saved.finished_at).not.toBeNull();
+  });
+
+  const notSaved = {
+    event: 'error',
+    data: { error: 'The check could not be saved', code: 'save_failed' },
+  };
+  const crashed = {
+    event: 'error',
+    data: { error: 'Something went wrong', code: 'stream_failed' },
+  };
+
+  it.each([
+    [
+      'submits a check',
+      () => scripted(toolTurn('submit_check', { noClaims: true })),
+      async () => {},
+      notSaved,
+    ],
+    [
+      'stops without submitting',
+      () => scripted(textTurn('Nothing to submit.')),
+      async () => {},
+      notSaved,
+    ],
+    [
+      'runs out of credits',
+      () =>
+        scripted(
+          toolTurn('list_documents', {}),
+          toolTurn('submit_check', { noClaims: true }),
+        ),
+      async () => {
+        await team.admin
+          .from('outreach_setting')
+          .update({ ai_monthly_credit_cap: 0 })
+          .eq('account_id', team.accountId)
+          .throwOnError();
+      },
+      notSaved,
+    ],
+    [
+      'crashes',
+      () => scripted(toolTurn('submit_check', { noClaims: true })),
+      async () => {
+        world.adminCrashes = 1;
+      },
+      crashed,
+    ],
+  ])(
+    'does not change a check already swept as interrupted when its run then %s',
+    async (_case, arrange, onceSwept, heard) => {
+      const { messageIds } = await sellerThread(team, roomId, [
+        ['seller', 'Revenue was 1.4 million.'],
+      ]);
+      arrange();
+      provider.reply.delayMs = 2000;
+
+      const response = await post({ messageId: messageIds[0] });
+      await vi.waitFor(() => expect(provider.received).toHaveLength(1));
+      provider.reply.delayMs = 0;
+      const { data: swept } = await team.admin
+        .from('seller_answer_check')
+        .update({
+          status: 'failed',
+          failure_reason: 'interrupted',
+          finished_at: new Date().toISOString(),
+        })
+        .eq('message_id', messageIds[0]!)
+        .select('*')
+        .single()
+        .throwOnError();
+      await onceSwept();
+      const received = await events(response);
+
+      expect(received.filter(({ event }) => event !== 'progress')).toEqual([
+        heard,
+      ]);
+      expect(await savedCheck(swept.id)).toEqual(swept);
+    },
+  );
 
   it('ends the stream with a generic error and marks the check failed when the run crashes', async () => {
     const { messageIds } = await sellerThread(team, roomId, [

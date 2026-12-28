@@ -28,9 +28,9 @@ import {
   unfinishedColumns,
   withoutNul,
 } from '../_lib/ai-run';
-import { eventStream } from '../_lib/sse';
+import { eventStream, OutcomeNotSaved } from '../_lib/sse';
 import { progressOf } from '../deal-question/progress';
-import type { LenderAskDraftRefusal, LenderAskDraftStreamError } from './codes';
+import type { LenderAskDraftRefusal } from './codes';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -82,10 +82,6 @@ function finishedColumns(
         not_found: outcome.value.notFound,
       }
     : unfinishedColumns(outcome);
-}
-
-function streamError(error: string, code: LenderAskDraftStreamError) {
-  return { error, code };
 }
 
 export async function POST(request: Request) {
@@ -306,6 +302,7 @@ export async function POST(request: Request) {
             }),
           )
           .eq('id', draftId)
+          .eq('status', 'running')
           .select(DONE_COLUMNS)
           .single();
       if (notSaved) {
@@ -313,10 +310,9 @@ export async function POST(request: Request) {
           { error: notSaved, draftId },
           'Lender ask draft could not be saved',
         );
-        send('error', streamError(NOT_SAVED, 'save_failed'));
-      } else {
-        send('done', finished);
+        throw new OutcomeNotSaved(NOT_SAVED);
       }
+      send('done', finished);
     },
     async () => {
       await getSupabaseServerAdminClient()
@@ -327,6 +323,7 @@ export async function POST(request: Request) {
           finished_at: new Date().toISOString(),
         })
         .eq('id', draftId)
+        .eq('status', 'running')
         .throwOnError();
     },
     { draftId },
