@@ -23,7 +23,7 @@ cue/
 templates/
   _helpers.tpl         name / fullname / chart / labels / selectorLabels helpers
   workloads.yaml       GENERATED — do not edit; run `make generate`
-  hooks.yaml           hand-written hooks slot (empty until migrations exist)
+  hooks.yaml           hand-written migration hook Job
 hack/hole_scan.py      enforces the allowed-hole set
 Makefile               make generate | make validate
 values.yaml            defaults; only the holes are live at render time
@@ -42,16 +42,18 @@ values.schema.json     XApp contract
 {{ .Values.workerImage.tag }}
 {{ .Values.marketing.enabled }}
 {{ include "opendealbook.fullname" . }}
+{{ include "opendealbook.serviceAccountName" . }}
 {{ .Release.Namespace }}
 {{- include "opendealbook.labels" . | nindent N }}
 {{- include "opendealbook.selectorLabels" . | nindent N }}
+{{- include "opendealbook.imagePullSecrets" . | nindent N }}
 ```
 
 ### Regenerate and validate
 
 ```
 make generate    # cue export -> templates/workloads.yaml
-make validate    # cue vet -c ; drift check ; helm lint ; hole scan ; rendered cue vet
+make validate    # cue vet -c ; drift check ; helm lint ; hole scan ; render scan ; rendered cue vet
 ```
 
 `cue mod tidy` is run in `cue/`. Tooling used: cue v0.17.1, helm v4.2.3,
@@ -94,9 +96,9 @@ backend; what sits in front of it is a toggle, not a hardcoded controller.
 
 | `ingress.enabled` | `ingress.type` | Rendered |
 | --- | --- | --- |
-| `true` (default) | `ingress` (default) | a classic `networking.k8s.io` `Ingress` |
+| `true` | `ingress` (default) | a classic `networking.k8s.io` `Ingress` |
 | `true` | `gateway` | a `gateway.networking.k8s.io` `HTTPRoute` |
-| `false` | — | nothing; bring your own ingress/gateway, attach it to the Service |
+| `false` (default) | any | nothing; bring your own ingress/gateway, attach it to the Service |
 
 Both render from generic values, with no controller assumed:
 
@@ -131,10 +133,15 @@ syncs, or promotes the chart — GitOps or otherwise — is out of scope for thi
 chart and lives in the platform repo, not here. This lane does not log in to or
 push to any registry.
 
+The Deployments run as the ServiceAccount the chart creates, named
+`serviceAccount.name` or, when that is empty, the release full name. With
+`serviceAccount.create: false` the chart creates none and they run as the
+existing `serviceAccount.name`.
+
 ## Secrets (ESO / OpenBao)
 
 Both workloads load secrets via `envFrom.secretRef` -> `opendealbook-secrets`;
-the chart never inlines secret material. That Secret is synced by an ESO
+the chart never inlines those secrets. That Secret is synced by an ESO
 `ExternalSecret` authored in `composites/<cluster>/externalsecrets.cue`
 (`secretStoreRef: openbao-backend`), following the repo pattern. Expected keys:
 `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
@@ -145,7 +152,26 @@ the chart never inlines secret material. That Secret is synced by an ESO
 OpenBao (`bao kv put secret/<env>/opendealbook ...`) before the ExternalSecret
 can sync.
 
+Every pod pulls its private `ghcr.io/opendealbook` image with the
+`kubernetes.io/dockerconfigjson` Secrets listed in `imagePullSecrets`. The
+default is `opendealbook-ghcr-pull`, which the platform repo syncs into the
+release namespace. Setting `imageCredentials.registry`, `.username` and
+`.password` (all three, or the render fails) makes the chart create one more,
+`<fullname>-image-pull`, that every pod uses as well. It is a hook that runs
+before the migration Job on every install and upgrade. Credentials passed as
+values are stored wherever the values are stored.
+
 ## Hook Jobs and cross-namespace addresses
+
+`<fullname>-migrations` runs before every install and upgrade and applies the
+database migrations to the `DATABASE_URL` in `opendealbook-secrets`, so that
+Secret must exist before the first install. The Job tries once. If it fails, the
+rollout stops, the old pods keep serving, and the failed pod keeps its logs until
+the next deploy replaces the Job. On a first install it fails until Supabase has
+created its `auth` and `storage` schemas; retry the deploy then. Set
+`migrationsImage.tag` to the same commit as `image.tag` and `workerImage.tag`.
+The Job requests 100m CPU and 256Mi memory, with a 512Mi memory limit. After 10
+minutes Kubernetes fails it and deletes a pod that is still running, logs included.
 
 `<fullname>-novu-sync` runs after every install and upgrade and registers the
 lender notification workflows with Novu, giving it the bridge address

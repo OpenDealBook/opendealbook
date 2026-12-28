@@ -20,7 +20,7 @@ spec:
         {{- include "opendealbook.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: web
     spec:
-      serviceAccountName: opendealbook
+      serviceAccountName: {{ include "opendealbook.serviceAccountName" . }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -97,6 +97,8 @@ spec:
                 - ALL
             seccompProfile:
               type: RuntimeDefault
+      imagePullSecrets:
+        {{- include "opendealbook.imagePullSecrets" . | nindent 8 }}
 ---
 apiVersion: v1
 kind: Service
@@ -135,14 +137,7 @@ spec:
         {{- include "opendealbook.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: workers
     spec:
-      serviceAccountName: opendealbook
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 1000
-        runAsGroup: 1000
-        fsGroup: 1000
-        seccompProfile:
-          type: RuntimeDefault
+      serviceAccountName: {{ include "opendealbook.serviceAccountName" . }}
       containers:
         - name: workers
           image: {{ .Values.workerImage.repository }}:{{ .Values.workerImage.tag }}
@@ -190,6 +185,15 @@ spec:
                 - ALL
             seccompProfile:
               type: RuntimeDefault
+      imagePullSecrets:
+        {{- include "opendealbook.imagePullSecrets" . | nindent 8 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -211,14 +215,7 @@ spec:
         {{- include "opendealbook.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: workers-bulk
     spec:
-      serviceAccountName: opendealbook
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 1000
-        runAsGroup: 1000
-        fsGroup: 1000
-        seccompProfile:
-          type: RuntimeDefault
+      serviceAccountName: {{ include "opendealbook.serviceAccountName" . }}
       containers:
         - name: workers
           image: {{ .Values.workerImage.repository }}:{{ .Values.workerImage.tag }}
@@ -266,6 +263,15 @@ spec:
                 - ALL
             seccompProfile:
               type: RuntimeDefault
+      imagePullSecrets:
+        {{- include "opendealbook.imagePullSecrets" . | nindent 8 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
 ---
 apiVersion: batch/v1
 kind: Job
@@ -396,29 +402,6 @@ spec:
                 - ALL
             seccompProfile:
               type: RuntimeDefault
----
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: {{ include "opendealbook.fullname" . }}-web
-  labels:
-    {{- include "opendealbook.labels" . | nindent 4 }}
-  annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-clifton-quest
-spec:
-  tls:
-    - hosts:
-        - app.opendealbook.com
-      secretName: opendealbook-web-tls
-  rules:
-    - host: app.opendealbook.com
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: {{ include "opendealbook.fullname" . }}-web
-                port:
-                  number: 3000
+      imagePullSecrets:
+        {{- include "opendealbook.imagePullSecrets" . | nindent 8 }}
 

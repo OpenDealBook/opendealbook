@@ -21,18 +21,17 @@ values: #Values & {
 	}
 
 	image: {
-		repository: "ghcr.io/bearbinary/opendealbook"
+		repository: "ghcr.io/opendealbook/opendealbook"
 		tag:        "0.1.0"
 		pullPolicy: "IfNotPresent"
 	}
 
 	workerImage: {
-		repository: "ghcr.io/bearbinary/opendealbook-worker"
+		repository: "ghcr.io/opendealbook/opendealbook-worker"
 		tag:        "0.1.0"
 	}
 
-	secretName:         "opendealbook-secrets"
-	serviceAccountName: "opendealbook"
+	secretName: "opendealbook-secrets"
 
 	env: {
 		NODE_ENV:                    "production"

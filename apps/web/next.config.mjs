@@ -25,13 +25,15 @@ const ODB_PACKAGES = [
   '@odb/ui',
 ];
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
-
 /** @type {import('next').NextConfig} */
 const config = {
   distDir: process.env.NEXT_DIST_DIR ?? '.next',
   reactStrictMode: true,
   poweredByHeader: false,
+  experimental: {
+    // 300 MiB upload ceiling (MAX_UPLOAD_BYTES) plus multipart framing.
+    proxyClientMaxBodySize: '301mb',
+  },
   output: 'standalone',
   outputFileTracingRoot: MONOREPO_ROOT,
   outputFileTracingIncludes: {
@@ -58,14 +60,6 @@ const config = {
     remotePatterns: [
       { protocol: 'http', hostname: '127.0.0.1' },
       { protocol: 'http', hostname: 'localhost' },
-      ...(SUPABASE_URL
-        ? [
-            {
-              protocol: new URL(SUPABASE_URL).protocol.replace(':', ''),
-              hostname: new URL(SUPABASE_URL).hostname,
-            },
-          ]
-        : []),
     ],
   },
 };

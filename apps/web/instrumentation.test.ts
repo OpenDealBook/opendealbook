@@ -25,8 +25,9 @@ async function boot(vars: Record<string, string | undefined>) {
   databaseWrites.length = 0;
   for (const [name, value] of Object.entries({
     NEXT_RUNTIME: 'nodejs',
-    NEXT_PUBLIC_SUPABASE_URL: 'https://supabase.test',
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: 'test-anon-key',
+    SUPABASE_URL: 'https://supabase.test',
+    SUPABASE_PUBLIC_URL: 'https://app.test/supabase',
+    SUPABASE_ANON_KEY: 'test-anon-key',
     SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
     SUPABASE_DB_WEBHOOK_SECRET: 'test-db-webhook-secret',
     GOTENBERG_URL: 'http://gotenberg.test',

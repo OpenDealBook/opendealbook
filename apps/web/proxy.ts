@@ -1,8 +1,10 @@
-import type { NextRequest } from 'next/server';
+import { type NextRequest, NextResponse } from 'next/server';
 
 import { createServerClient } from '@supabase/ssr';
 
 import createMiddleware from 'next-intl/middleware';
+
+import { SESSION_COOKIE } from '@odb/supabase';
 
 import { routing } from '~/i18n/routing';
 
@@ -11,10 +13,19 @@ const handleI18nRouting = createMiddleware(routing);
 export const config = {
   matcher: [
     '/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|api/|keystatic|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|woff|woff2|ttf|otf|css|js|map)$).*)',
+    '/supabase/:path*',
   ],
 };
 
 export default async function proxy(request: NextRequest) {
+  const { pathname, search } = request.nextUrl;
+
+  if (pathname.startsWith('/supabase/')) {
+    return NextResponse.rewrite(
+      `${process.env.SUPABASE_URL}${pathname.slice('/supabase'.length)}${search}`,
+    );
+  }
+
   request.headers.set(
     'x-request-path',
     request.nextUrl.pathname + request.nextUrl.search,
@@ -23,9 +34,10 @@ export default async function proxy(request: NextRequest) {
   const response = handleI18nRouting(request);
 
   const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    process.env.SUPABASE_URL!,
+    process.env.SUPABASE_ANON_KEY!,
     {
+      cookieOptions: { name: SESSION_COOKIE },
       cookies: {
         getAll() {
           return request.cookies.getAll();

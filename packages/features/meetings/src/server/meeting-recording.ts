@@ -30,7 +30,7 @@ export const createMeetingRecordingUploadUrl = enhanceAction(
       throw error;
     }
 
-    return { path, token: signed.token, signedUrl: signed.signedUrl };
+    return { path, token: signed.token };
   },
   { auth: true, schema: meetingRecordingUploadUrlSchema },
 );

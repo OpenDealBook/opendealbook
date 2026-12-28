@@ -1,15 +1,10 @@
 name: publish-manifests
 
-# Renders the opendealbook Helm chart and publishes the deployable manifests as
-# an OCI artifact to ghcr.io/<repo>/manifests, tagged by commit SHA. release.yml
-# calls it once the images are pushed. This mirrors the k8-infra manifest-publish
-# pattern (ORAS v1.2.0, artifact-type application/vnd.kubernetes.manifest.v1+yaml)
-# so these manifests are published and consumed the same way as the talos/truenas
-# provider manifests.
-#
-# The container image is published separately by build-image.yml; this is the
-# deploy side. github.repository carries a capital letter, so it is lowercased
-# into REPO_LC because GHCR rejects uppercase in a reference path.
+# Publishes the opendealbook Helm chart to
+# oci://ghcr.io/opendealbook/charts/opendealbook, one version per commit
+# (<Chart.yaml version>-sha-<short sha>), so the platform repo can pin an exact
+# commit and render the chart with its own values. The short sha matches the image
+# tag from build-image.yml. release.yml calls it once the images are pushed.
 
 on:
   workflow_call:
@@ -30,25 +25,13 @@ jobs:
         with:
           version: v3.16.2
 
-      - name: Install ORAS
-        run: |
-          curl -fsSL "https://github.com/oras-project/oras/releases/download/v1.2.0/oras_1.2.0_linux_amd64.tar.gz" | tar -xz
-          install -m 0755 oras /usr/local/bin/oras
-
-      - name: Lowercase repository
-        run: echo "REPO_LC=${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
-
-      - name: Render chart manifests
-        run: helm template opendealbook charts/opendealbook > manifests.yaml
-
       - name: Login to GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u ${{ github.actor }} --password-stdin
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u ${{ github.actor }} --password-stdin
 
-      - name: Publish OCI artifact
+      - name: Publish chart
         run: |
-          oras push "ghcr.io/${REPO_LC}/manifests:${{ github.sha }}" manifests.yaml \
-            --artifact-type application/vnd.kubernetes.manifest.v1+yaml
-
-      - name: Summary
-        run: |
-          echo "Published: ghcr.io/${REPO_LC}/manifests:${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
+          tag="sha-${GITHUB_SHA::7}"
+          version="$(yq .version charts/opendealbook/Chart.yaml)-$tag"
+          helm package charts/opendealbook --version "$version" --app-version "$tag"
+          helm push "opendealbook-$version.tgz" oci://ghcr.io/opendealbook/charts
+          echo "Published: oci://ghcr.io/opendealbook/charts/opendealbook --version $version" >> "$GITHUB_STEP_SUMMARY"

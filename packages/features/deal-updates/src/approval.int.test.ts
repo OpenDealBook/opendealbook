@@ -12,8 +12,8 @@ import {
   withLockedTeam,
 } from '@odb/seller-rooms/test-support/world.ts';
 
-vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', SUPABASE_URL);
-vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', ANON_KEY);
+vi.stubEnv('SUPABASE_URL', SUPABASE_URL);
+vi.stubEnv('SUPABASE_ANON_KEY', ANON_KEY);
 vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', SERVICE_ROLE_KEY);
 vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://app.odb.test');
 vi.stubEnv('SELLER_DELIVERY_FROM_EMAIL', 'updates@odb.test');

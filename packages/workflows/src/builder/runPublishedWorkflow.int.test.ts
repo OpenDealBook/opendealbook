@@ -429,8 +429,8 @@ async function signedInMember() {
   });
   const { createClient } = await import('@supabase/supabase-js');
   const memberClient = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    process.env.SUPABASE_URL!,
+    process.env.SUPABASE_ANON_KEY!,
     { auth: { persistSession: false, autoRefreshToken: false } },
   );
   await memberClient.auth.verifyOtp({

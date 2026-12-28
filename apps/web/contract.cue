@@ -160,12 +160,28 @@ contract.#Contract & {
 			secret:      true
 			minLength:   1
 		}
+		SUPABASE_ANON_KEY: {
+			type:        "string"
+			description: "Supabase anon key, handed to the browser with each page"
+			required:    true
+			minLength:   1
+		}
+		SUPABASE_PUBLIC_URL: {
+			type:        "url"
+			description: "Base URL browsers reach Supabase at; signed file links start with it"
+			required:    true
+		}
 		SUPABASE_SERVICE_ROLE_KEY: {
 			type:        "string"
 			description: "Supabase service role key used for privileged server-side access"
 			required:    true
 			secret:      true
 			minLength:   1
+		}
+		SUPABASE_URL: {
+			type:        "url"
+			description: "Base URL of the Supabase gateway the server calls and /supabase forwards to"
+			required:    true
 		}
 		TEAM_RENAME_LIMIT: {
 			type:        "enum"

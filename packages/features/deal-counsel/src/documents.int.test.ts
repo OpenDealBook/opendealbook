@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
   admin,
@@ -17,6 +17,8 @@ import {
   loadCounselActivity,
   respondToBuyerCounselDocumentRequest,
 } from './documents';
+
+vi.stubEnv('SUPABASE_PUBLIC_URL', SUPABASE_URL);
 
 type Person = Awaited<ReturnType<typeof provisionPerson>>;
 

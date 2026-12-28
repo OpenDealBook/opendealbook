@@ -1,8 +1,54 @@
-{{- /*
-Hand-written Helm hooks live here (the CUE generator never touches this file).
-Add pre-install / pre-upgrade Jobs (e.g. Supabase/Postgres migrations for
-apps/web) with the usual "helm.sh/hook" annotations when the image ships a
-migration entrypoint. None are defined yet: the migration command is an open
-decision (see README, decision 9 / DEPENDENCIES.md). This file intentionally
-renders nothing until then.
-*/ -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "opendealbook.fullname" . }}-migrations
+  labels:
+    {{- include "opendealbook.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrations
+          image: {{ .Values.migrationsImage.repository }}:{{ .Values.migrationsImage.tag }}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: opendealbook-secrets
+                  key: DATABASE_URL
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      imagePullSecrets:
+        {{- include "opendealbook.imagePullSecrets" . | nindent 8 }}

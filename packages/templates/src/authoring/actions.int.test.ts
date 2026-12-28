@@ -23,8 +23,8 @@ import { templateDocument, zipDeflated } from '../test-support/docx-template';
 
 import { randomBytes } from 'node:crypto';
 
-vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', SUPABASE_URL);
-vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', ANON_KEY);
+vi.stubEnv('SUPABASE_URL', SUPABASE_URL);
+vi.stubEnv('SUPABASE_ANON_KEY', ANON_KEY);
 vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', SERVICE_ROLE_KEY);
 
 const session = vi.hoisted(() => ({ person: null as unknown }));

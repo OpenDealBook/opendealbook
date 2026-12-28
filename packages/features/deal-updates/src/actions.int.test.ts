@@ -15,8 +15,8 @@ import {
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', SUPABASE_URL);
-vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', ANON_KEY);
+vi.stubEnv('SUPABASE_URL', SUPABASE_URL);
+vi.stubEnv('SUPABASE_ANON_KEY', ANON_KEY);
 vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', SERVICE_ROLE_KEY);
 
 const world = vi.hoisted(() => ({ signedInClient: null as unknown }));

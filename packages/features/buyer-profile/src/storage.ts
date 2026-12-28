@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import type { Database } from '@odb/supabase';
+import { type Database, browserStorageUrl } from '@odb/supabase';
 import { storageKeyName } from '@odb/supabase/storage-key';
 
 export const BUYER_PROFILE_BUCKET = 'buyer-profile';
@@ -41,5 +41,5 @@ export async function buyerProfilePhotoSignedUrl(
     throw error;
   }
 
-  return data.signedUrl;
+  return browserStorageUrl(data.signedUrl);
 }

@@ -39,3 +39,11 @@ app.kubernetes.io/part-of: opendealbook
 {{- default "default" .Values.serviceAccount.name -}}
 {{- end -}}
 {{- end -}}
+
+{{- define "opendealbook.imagePullSecrets" -}}
+{{- $secrets := .Values.imagePullSecrets -}}
+{{- if .Values.imageCredentials -}}
+{{- $secrets = append $secrets (dict "name" (printf "%s-image-pull" (include "opendealbook.fullname" .))) -}}
+{{- end -}}
+{{- toYaml $secrets -}}
+{{- end -}}

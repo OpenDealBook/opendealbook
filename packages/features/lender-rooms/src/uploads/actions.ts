@@ -61,7 +61,11 @@ export const beginUpload = refusableAction(
       throw signed.error;
     }
 
-    return { uploadId: upload.data.id, ...signed.data };
+    return {
+      uploadId: upload.data.id,
+      path: signed.data.path,
+      token: signed.data.token,
+    };
   },
   {
     schema: inRoomOrPackage({

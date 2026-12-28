@@ -16,9 +16,11 @@ package opendealbook
 //   {{ .Values.marketing.enabled }}      (public|internal instance toggle)
 //   {{ .Values.billing.enabled }}        (self-hosted install with no billing)
 //   {{ include "opendealbook.fullname" . }}
+//   {{ include "opendealbook.serviceAccountName" . }}
 //   {{ .Release.Namespace }}
 //   {{- include "opendealbook.labels" . | nindent N }}
 //   {{- include "opendealbook.selectorLabels" . | nindent N }}
+//   {{- include "opendealbook.imagePullSecrets" . | nindent N }}
 //
 // generate.cue plants sentinels in the structured objects and swaps them for
 // these holes after marshaling, so the objects still vet as concrete data.
@@ -30,10 +32,11 @@ package opendealbook
 	replicasWorkersBulk: 424203
 
 	// bare-string sentinels (marshal unquoted)
-	image:       "0.0.0-ODBIMAGE"
-	workerImage: "0.0.0-ODBWORKERIMAGE"
-	fullname:    "ODBFULLNAME"
-	namespace:   "ODBNAMESPACE"
+	image:          "0.0.0-ODBIMAGE"
+	workerImage:    "0.0.0-ODBWORKERIMAGE"
+	fullname:       "ODBFULLNAME"
+	namespace:      "ODBNAMESPACE"
+	serviceAccount: "ODBSERVICEACCOUNT"
 
 	// marketing toggle sentinel: the token is wrapped in quotes on swap so the
 	// rendered env value is a quoted string ("true"/"false"), not a YAML bool.
@@ -44,6 +47,9 @@ package opendealbook
 	labels:   "ODBLABELS"
 	selector: "ODBSELECTOR"
 
+	// list-item sentinel for the pull secret include
+	pullSecrets: "ODBPULLSECRETS"
+
 	tokens: {
 		"424201":               "{{ .Values.web.replicaCount }}"
 		"424202":               "{{ .Values.workers.replicaCount }}"
@@ -52,6 +58,7 @@ package opendealbook
 		"0.0.0-ODBWORKERIMAGE": "{{ .Values.workerImage.repository }}:{{ .Values.workerImage.tag }}"
 		"ODBFULLNAME":          "{{ include \"opendealbook.fullname\" . }}"
 		"ODBNAMESPACE":         "{{ .Release.Namespace }}"
+		"ODBSERVICEACCOUNT":    "{{ include \"opendealbook.serviceAccountName\" . }}"
 		"ODBMARKETING":         "\"{{ .Values.marketing.enabled }}\""
 		"ODBBILLING":           "\"{{ .Values.billing.enabled }}\""
 	}

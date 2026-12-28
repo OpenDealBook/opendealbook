@@ -53,7 +53,7 @@ package opendealbook
 	//   type: "ingress" -> a classic networking.k8s.io Ingress (default).
 	//   type: "gateway" -> a gateway.networking.k8s.io HTTPRoute instead.
 	ingress: {
-		enabled: bool | *true
+		enabled: bool | *false
 		type:    *"ingress" | "gateway"
 
 		// Hostname matched by the Ingress rule / HTTPRoute hostname.
@@ -81,8 +81,6 @@ package opendealbook
 	// Loaded via envFrom.secretRef on both workloads; the chart never inlines
 	// secret material. Empty string disables the secret envFrom.
 	secretName: string
-
-	serviceAccountName: string
 
 	// Non-secret runtime endpoints, baked into the pod env at generate time.
 	env: {[string]: string}

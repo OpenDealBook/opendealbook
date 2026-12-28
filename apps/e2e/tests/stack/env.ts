@@ -36,8 +36,8 @@ function sharedEnv(novuApiKey: string) {
 export function workersEnv(novuApiKey: string): Record<string, string> {
   return {
     ...sharedEnv(novuApiKey),
-    NEXT_PUBLIC_SUPABASE_URL: SUPABASE_URL,
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: ANON_KEY,
+    SUPABASE_URL,
+    SUPABASE_ANON_KEY: ANON_KEY,
     SUPABASE_SERVICE_ROLE_KEY: SERVICE_ROLE_KEY,
     NANGO_HOST: STAND_INS.nango,
     NANGO_SECRET_KEY,

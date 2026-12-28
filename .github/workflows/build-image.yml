@@ -1,9 +1,10 @@
 name: build-image
 
-# Builds the web image and the Temporal worker's dedicated image. release.yml calls
-# it without push alongside the test suites to fill the build cache, then with push
-# once they pass, rebuilding from that cache into
-# ghcr.io/opendealbook/opendealbook and ghcr.io/opendealbook/opendealbook-worker.
+# Builds the web image, the Temporal worker's dedicated image and the database
+# migrations image. release.yml calls it without push alongside the test suites to
+# fill the build cache, then with push once they pass, rebuilding from that cache
+# into ghcr.io/opendealbook/opendealbook, ghcr.io/opendealbook/opendealbook-worker
+# and ghcr.io/opendealbook/opendealbook-migrations.
 #
 # Auth: the default GITHUB_TOKEN is used with `packages: write`. It can push to
 # ghcr.io packages owned by the repository's org/user. If the ghcr package lives
@@ -32,6 +33,9 @@ jobs:
           - target: worker
             image: opendealbook/opendealbook-worker
             dockerfile: Dockerfile.worker
+          - target: migrations
+            image: opendealbook/opendealbook-migrations
+            dockerfile: Dockerfile.migrations
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

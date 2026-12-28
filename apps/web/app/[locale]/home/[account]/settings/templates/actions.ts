@@ -3,6 +3,7 @@
 import { z } from 'zod';
 
 import { enhanceAction } from '@odb/next/actions';
+import { browserStorageUrl } from '@odb/supabase';
 import { getSupabaseServerAdminClient } from '@odb/supabase/admin';
 import { getSupabaseServerClient } from '@odb/supabase/server';
 import { assertDealsManager, GENERATED_BUCKET } from '@odb/templates';
@@ -29,10 +30,11 @@ export const createGeneratedLinks = enhanceAction(
       throw error;
     }
 
-    return {
-      docxUrl: data[0]?.signedUrl ?? null,
-      pdfUrl: data[1]?.signedUrl ?? null,
-    };
+    const [docxUrl, pdfUrl] = data.map(
+      ({ signedUrl }) => signedUrl && browserStorageUrl(signedUrl),
+    );
+
+    return { docxUrl: docxUrl ?? null, pdfUrl: pdfUrl ?? null };
   },
   { auth: true, schema: linksSchema },
 );

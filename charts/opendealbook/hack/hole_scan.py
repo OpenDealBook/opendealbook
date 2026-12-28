@@ -16,9 +16,11 @@ ALLOWED = [
     r"\{\{ \.Values\.marketing\.enabled \}\}",
     r"\{\{ \.Values\.billing\.enabled \}\}",
     r'\{\{ include "opendealbook\.fullname" \. \}\}',
+    r'\{\{ include "opendealbook\.serviceAccountName" \. \}\}',
     r"\{\{ \.Release\.Namespace \}\}",
     r'\{\{- include "opendealbook\.labels" \. \| nindent \d+ \}\}',
     r'\{\{- include "opendealbook\.selectorLabels" \. \| nindent \d+ \}\}',
+    r'\{\{- include "opendealbook\.imagePullSecrets" \. \| nindent \d+ \}\}',
 ]
 ALLOWED_RE = [re.compile(p) for p in ALLOWED]
 HOLE_RE = re.compile(r"\{\{-?.*?\}\}")

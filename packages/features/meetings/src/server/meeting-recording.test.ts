@@ -73,7 +73,12 @@ beforeEach(() => {
 describe('createMeetingRecordingUploadUrl', () => {
   it('signs an upload under the deal-scoped recording path', async () => {
     createSignedUploadUrl.mockResolvedValue({
-      data: { signedUrl: 's', token: 'tok', path: 'p' },
+      data: {
+        signedUrl:
+          'http://gateway.internal:8000/storage/v1/object/upload/sign/p?token=tok',
+        token: 'tok',
+        path: 'p',
+      },
       error: null,
     });
 
@@ -86,10 +91,9 @@ describe('createMeetingRecordingUploadUrl', () => {
     expect(createSignedUploadUrl).toHaveBeenCalledWith(
       `deal/${DEAL}/${MEETING}/call.mp4`,
     );
-    expect(result).toMatchObject({
+    expect(result).toEqual({
       path: `deal/${DEAL}/${MEETING}/call.mp4`,
       token: 'tok',
-      signedUrl: 's',
     });
   });
 });

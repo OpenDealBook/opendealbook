@@ -8,8 +8,9 @@ keyed by the feature it unlocks. Names below are the actual variables referenced
 
 | Variable | Notes |
 | --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | Public; **must be a build argument** so it is inlined into the browser bundle |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public; **also a build argument**. If the image is built without real values, the browser auth UI throws |
+| `SUPABASE_URL` | Address of the Supabase gateway, read when the server starts, so one image serves every install. The web server and the workers call it directly; the browser never sees it and uses the web app's own `/supabase` path, which forwards there. The web server does not start without it |
+| `SUPABASE_PUBLIC_URL` | Address at which browsers reach Supabase, read when the server starts. Signed links to documents, logos and photos start with it. In a cluster this is the app's own address plus `/supabase`, such as `https://app.example.com/supabase`. The web server does not start without it |
+| `SUPABASE_ANON_KEY` | Public; read when the server starts and handed to the browser with each page. The web server does not start without it |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-side; used by service-role paths (seeders, webhooks, projectors' callers) |
 | `TEAM_RENAME_LIMIT` | `monthly` (the default when unset) allows one team rename per 30 days; `off` removes the limit. Any other value stops the server at boot. The web app writes it to the database at boot and the database enforces it, so it also covers direct API calls. Super-admins are exempt |
 
@@ -213,8 +214,8 @@ private self-hosted install (off).
 
 ## Deploy prerequisites
 
-- Build the image with real `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-  build arguments, or the browser auth UI will not load.
+- Set `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` on the web server and
+  the workers, and `SUPABASE_PUBLIC_URL` on the web server. The image holds no Supabase settings.
 - Set the `app.mfa_recovery_pepper` GUC in production.
 - Apply database migrations before you start new workers. New workers call functions that the
   migrations add, such as `ensure_comp_pool_key`, `ensure_activity_pool_key`,

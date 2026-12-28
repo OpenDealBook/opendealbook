@@ -105,7 +105,13 @@ package opendealbook
 	apiVersion: "batch/v1"
 	kind:       "Job"
 	metadata:   #ObjectMeta
-	spec: template: spec: #PodSpec & {restartPolicy: "OnFailure"}
+	spec: {
+		template: spec: #PodSpec & {restartPolicy: "OnFailure"}
+	} | {
+		backoffLimit!:          0
+		activeDeadlineSeconds!: 600
+		template: spec: #PodSpec & {restartPolicy: "Never"}
+	}
 }
 
 #ServiceAccount: {

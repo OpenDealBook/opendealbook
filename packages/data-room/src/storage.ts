@@ -50,19 +50,3 @@ export async function downloadFromDataRoom(
 
   return data;
 }
-
-export async function dataRoomSignedUrl(
-  client: Client,
-  storagePath: string,
-  expiresInSeconds = 3600,
-): Promise<string> {
-  const { data, error } = await client.storage
-    .from(DATA_ROOM_BUCKET)
-    .createSignedUrl(storagePath, expiresInSeconds);
-
-  if (error) {
-    throw error;
-  }
-
-  return data.signedUrl;
-}

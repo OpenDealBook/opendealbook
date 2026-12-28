@@ -146,6 +146,13 @@ describe('the web env contract', () => {
     expect(env.TEAM_RENAME_LIMIT).toBe('off');
   });
 
+  it.each(['SUPABASE_URL', 'SUPABASE_PUBLIC_URL', 'SUPABASE_ANON_KEY'])(
+    'refuses to boot without %s',
+    async (name) => {
+      await expect(boot({ [name]: undefined })).rejects.toThrow(name);
+    },
+  );
+
   it('refuses to boot without the Gotenberg URL', async () => {
     await expect(boot({ GOTENBERG_URL: undefined })).rejects.toThrow(
       /GOTENBERG_URL/,

@@ -5,7 +5,7 @@ import { z } from 'zod';
 
 import { DATA_ROOM_BUCKET } from '@odb/data-room/storage';
 import { isOwnDealStoragePath } from '@odb/data-room/storage-path';
-import type { Database } from '@odb/supabase';
+import { type Database, browserStorageUrl } from '@odb/supabase';
 
 import { storedSize } from '../uploads/objects';
 import {
@@ -53,7 +53,9 @@ export async function signedDocumentUrl(
     throw error;
   }
 
+  const url = browserStorageUrl(data.signedUrl);
+
   return disposition === 'download'
-    ? withDownloadName(data.signedUrl, document.name)
-    : data.signedUrl;
+    ? withDownloadName(url, document.name)
+    : url;
 }

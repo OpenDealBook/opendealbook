@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Database } from '@odb/supabase';
 
@@ -48,13 +48,19 @@ function fakeClient(options: {
     storage: {
       from: (bucket: string) => ({
         createSignedUrl: async (path: string) => ({
-          data: { signedUrl: `https://storage.test/${bucket}/${path}?signed` },
+          data: {
+            signedUrl: `http://gateway.internal:8000/storage/v1/object/sign/${bucket}/${path}?token=t.1`,
+          },
           error: null,
         }),
       }),
     },
   } as unknown as SupabaseClient<Database>;
 }
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('openSellerDocument', () => {
   it('sends a document that lives in a seller room to that room', async () => {
@@ -76,12 +82,14 @@ describe('openSellerDocument', () => {
     });
   });
 
-  it('shows the recipient the shared PDF', async () => {
+  it('shows the recipient the shared PDF at the public Supabase URL', async () => {
+    vi.stubEnv('SUPABASE_PUBLIC_URL', 'https://app.example/supabase');
     const client = fakeClient({ signedIn: true, openedPdfPath: 'a/d/doc.pdf' });
 
     expect(await openSellerDocument(client, client, SHARE)).toEqual({
       kind: 'open',
-      pdfUrl: 'https://storage.test/generated/a/d/doc.pdf?signed',
+      pdfUrl:
+        'https://app.example/supabase/storage/v1/object/sign/generated/a/d/doc.pdf?token=t.1',
     });
   });
 
