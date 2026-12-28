@@ -5,15 +5,15 @@ name: e2e
 # Temporal, Mailpit, Gotenberg, Documenso, Novu; no observability), applies migrations, starts a
 # worker on both task queues, and lets the global setup build and start the web
 # app. Outside services are the suite's own stand-ins. Every key here is a
-# public local-dev demo value.
+# public local-dev demo value. release.yml calls it for every push to main and
+# every v* tag, before publishing.
 
 on:
+  workflow_call:
   pull_request:
-  push:
-    branches: [main]
 
 concurrency:
-  group: e2e-${{ github.ref }}
+  group: e2e-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -148,17 +148,19 @@ jobs:
           E2E_BUILD_NODE_OPTIONS: --max-old-space-size=4096
 
       - name: Save compose logs
-        if: failure() || steps.e2e.outputs.flaky == 'true'
+        if: failure() || cancelled() || steps.e2e.outputs.flaky == 'true'
         run: |
           mkdir -p apps/e2e/.stack-logs
           docker compose --profile core --profile notifications logs --no-color \
             > apps/e2e/.stack-logs/compose.log
+          [ ! -f apps/e2e/playwright-report/index.html ] || find apps/e2e/test-results -name trace.zip -delete
 
       - name: Upload report, traces, and logs
-        if: failure() || steps.e2e.outputs.flaky == 'true'
+        if: failure() || cancelled() || steps.e2e.outputs.flaky == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: e2e-report
+          retention-days: 7
           include-hidden-files: true
           path: |
             apps/e2e/playwright-report/

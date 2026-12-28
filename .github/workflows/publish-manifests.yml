@@ -1,28 +1,23 @@
 name: publish-manifests
 
 # Renders the opendealbook Helm chart and publishes the deployable manifests as
-# an OCI artifact to ghcr.io/<repo>/manifests, tagged by commit SHA plus a moving
-# :latest. This mirrors the k8-infra manifest-publish pattern (ORAS v1.2.0,
-# artifact-type application/vnd.kubernetes.manifest.v1+yaml) so these manifests
-# are published and consumed the same way as the talos/truenas provider manifests.
+# an OCI artifact to ghcr.io/<repo>/manifests, tagged by commit SHA. release.yml
+# calls it once the images are pushed. This mirrors the k8-infra manifest-publish
+# pattern (ORAS v1.2.0, artifact-type application/vnd.kubernetes.manifest.v1+yaml)
+# so these manifests are published and consumed the same way as the talos/truenas
+# provider manifests.
 #
 # The container image is published separately by build-image.yml; this is the
 # deploy side. github.repository carries a capital letter, so it is lowercased
 # into REPO_LC because GHCR rejects uppercase in a reference path.
 
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
-  workflow_dispatch: {}
-
-concurrency:
-  group: publish-manifests-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_call:
 
 jobs:
   publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: write
@@ -51,9 +46,9 @@ jobs:
 
       - name: Publish OCI artifact
         run: |
-          oras push "ghcr.io/${REPO_LC}/manifests:${{ github.sha }},latest" manifests.yaml \
+          oras push "ghcr.io/${REPO_LC}/manifests:${{ github.sha }}" manifests.yaml \
             --artifact-type application/vnd.kubernetes.manifest.v1+yaml
 
       - name: Summary
         run: |
-          echo "Published: ghcr.io/${REPO_LC}/manifests:${{ github.sha }} (and :latest)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Published: ghcr.io/${REPO_LC}/manifests:${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"

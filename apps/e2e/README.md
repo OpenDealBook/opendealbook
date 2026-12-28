@@ -92,10 +92,11 @@ the worker, and exits with Playwright's code.
 
 ## CI
 
-`.github/workflows/e2e.yml` runs the suite on every pull request and every push
-to main, through `pnpm run-e2e` like a local run. Before that it generates the
-Documenso certificate with the recipe above and sets the Supabase demo keys a
-developer's `apps/web/.env.local` would supply. On CI, Playwright retries a
+`.github/workflows/e2e.yml` runs the suite on every pull request, and
+`release.yml` calls the same workflow on every push to main and every `v*` tag
+before publishing. The workflow runs `pnpm run-e2e` like a local run. Before
+that it generates the Documenso certificate with the recipe above and sets the
+Supabase demo keys a developer's `apps/web/.env.local` would supply. On CI, Playwright retries a
 failing test once; a test that fails twice fails the job. On failure, the job
 uploads the HTML report, traces, screenshots, `.stack-logs`, and the compose
 logs as the `e2e-report` artifact. CI sets `E2E_SKIP_OBSERVABILITY=1`, so
