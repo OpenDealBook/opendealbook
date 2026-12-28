@@ -108,7 +108,9 @@ test("seller's counsel journey: invited by the seller, filtered contracts, selle
     .fill(internalNote);
   await teamNewComment.getByLabel('Internal (buyer side only)').check();
   await teamNewComment.getByRole('button', { name: 'Post comment' }).click();
-  await expect(teamLoi.getByText(internalNote)).toBeVisible();
+  await expect(
+    teamLoi.locator('[data-comment]').filter({ hasText: internalNote }),
+  ).toBeVisible();
 
   await counselPage.goto(`${portal}/contracts`);
   const counselLoi = card(counselPage, 'LOI');
@@ -176,7 +178,9 @@ test("seller's counsel journey: invited by the seller, filtered contracts, selle
   ).toHaveCount(0);
   await counselPage.getByLabel('Message').fill(counselMessage);
   await counselPage.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(counselPage.getByText(counselMessage)).toBeVisible();
+  await expect(
+    counselPage.getByRole('listitem').filter({ hasText: counselMessage }),
+  ).toBeVisible();
 
   await expect(
     card(page, "Seller's counsel").getByText(counselMessage),

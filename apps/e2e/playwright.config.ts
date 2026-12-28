@@ -18,7 +18,7 @@ export default defineConfig({
   },
   use: {
     screenshot: 'only-on-failure',
-    trace: 'on-first-retry',
+    trace: 'retain-on-failure',
     navigationTimeout: 60 * 1000,
   },
   projects: [

@@ -147,7 +147,9 @@ test("buyer's counsel journey: invite, sign in, data room, seller Q&A, messages,
   ).toHaveCount(0);
   await counselPage.getByLabel('Message').fill(counselMessage);
   await counselPage.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(counselPage.getByText(counselMessage)).toBeVisible();
+  await expect(
+    counselPage.getByRole('listitem').filter({ hasText: counselMessage }),
+  ).toBeVisible();
 
   await waitForMessage({
     to: team.email,
@@ -164,7 +166,9 @@ test("buyer's counsel journey: invite, sign in, data room, seller Q&A, messages,
   await expect(buyerThread.getByText(counselMessage)).toBeVisible();
   await buyerThread.getByLabel('Message').fill(teamReply);
   await buyerThread.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(buyerThread.getByText(teamReply)).toBeVisible();
+  await expect(
+    buyerThread.getByRole('listitem').filter({ hasText: teamReply }),
+  ).toBeVisible();
 
   await waitForMessage({
     to: counselPerson.email,
@@ -202,7 +206,9 @@ test("buyer's counsel journey: invite, sign in, data room, seller Q&A, messages,
     .fill(counselComment);
   await counselNewComment.getByLabel('Internal (buyer side only)').check();
   await counselNewComment.getByRole('button', { name: 'Post comment' }).click();
-  await expect(counselLoi.getByText(counselComment)).toBeVisible();
+  await expect(
+    counselLoi.locator('[data-comment]').filter({ hasText: counselComment }),
+  ).toBeVisible();
 
   await page.goto(`${dealPath}/documents`);
   const teamLoi = card(page, 'LOI');

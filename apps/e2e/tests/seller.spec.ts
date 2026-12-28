@@ -161,7 +161,9 @@ test('seller journey: invite, sign in, uploads, questions, contracts, timeline, 
     .locator('[data-new-comment]');
   await teamNewComment.getByLabel('Comment', { exact: true }).fill(openNote);
   await teamNewComment.getByRole('button', { name: 'Post comment' }).click();
-  await expect(teamLoi.getByText(openNote)).toBeVisible();
+  await expect(
+    teamLoi.locator('[data-comment]').filter({ hasText: openNote }),
+  ).toBeVisible();
   await expect(
     teamNewComment.getByLabel('Comment', { exact: true }),
   ).toHaveValue('');
@@ -173,7 +175,9 @@ test('seller journey: invite, sign in, uploads, questions, contracts, timeline, 
   ).toBeEnabled();
   await teamNewComment.getByLabel('Internal (buyer side only)').check();
   await teamNewComment.getByRole('button', { name: 'Post comment' }).click();
-  await expect(teamLoi.getByText(internalNote)).toBeVisible();
+  await expect(
+    teamLoi.locator('[data-comment]').filter({ hasText: internalNote }),
+  ).toBeVisible();
 
   await sellerPage.goto(`${roomPath}/contracts`);
   const sellerLoi = card(sellerPage, 'LOI');
@@ -195,7 +199,9 @@ test('seller journey: invite, sign in, uploads, questions, contracts, timeline, 
     .getByLabel('Comment', { exact: true })
     .fill(sellerNote);
   await sellerNewComment.getByRole('button', { name: 'Post comment' }).click();
-  await expect(sellerLoi.getByText(sellerNote)).toBeVisible();
+  await expect(
+    sellerLoi.locator('[data-comment]').filter({ hasText: sellerNote }),
+  ).toBeVisible();
 
   const contractFile = (versionId: string) =>
     sellerPage.request.get(`${roomPath}/contracts/files/${versionId}/docx`);

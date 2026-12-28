@@ -116,7 +116,10 @@ async function postComment(scope: Locator, body: string) {
   const newComment = scope.locator('[data-new-comment]').last();
   await newComment.getByLabel('Comment', { exact: true }).fill(body);
   await newComment.getByRole('button', { name: 'Post comment' }).click();
-  await expect(scope.getByText(body)).toBeVisible({ timeout: 60 * 1000 });
+  // getByText would also match the filled comment box, before the comment is posted.
+  await expect(
+    scope.locator('[data-comment]').filter({ hasText: body }),
+  ).toBeVisible({ timeout: 60 * 1000 });
 }
 
 test.use({ actionTimeout: 30 * 1000 });

@@ -54,6 +54,12 @@ test('must close by on the team home goes to the lenders tab for a manager', asy
   );
 
   await page.goto(`${dealPath}/lenders`);
+  // A date typed before React hydrates the input is wiped by the next render.
+  await page.getByLabel('Must close by').evaluate(async (input) => {
+    while (!Object.keys(input).some((key) => key.startsWith('__reactProps$'))) {
+      await new Promise(requestAnimationFrame);
+    }
+  });
   await page.getByLabel('Must close by').fill(mustCloseBy);
   await page.getByLabel('Why that date').fill(reason);
   await Promise.all([
@@ -119,7 +125,9 @@ test('counsel messages, contract comments, review requests and invitations deep 
   await counselSide.page
     .getByRole('button', { name: 'Send', exact: true })
     .click();
-  await expect(counselSide.page.getByText(message)).toBeVisible();
+  await expect(
+    counselSide.page.getByRole('listitem').filter({ hasText: message }),
+  ).toBeVisible();
   const messageLink = await noticeLink(ownerId, '%/parties#counsel-message-%');
   expect(messageLink).toMatch(
     new RegExp(`${dealPath}/parties#counsel-message-[0-9a-f-]{36}$`),
@@ -133,7 +141,9 @@ test('counsel messages, contract comments, review requests and invitations deep 
   const newComment = theirs.locator('[data-new-comment]').last();
   await newComment.getByLabel('Comment', { exact: true }).fill(comment);
   await newComment.getByRole('button', { name: 'Post comment' }).click();
-  await expect(theirs.getByText(comment)).toBeVisible();
+  await expect(
+    theirs.locator('[data-comment]').filter({ hasText: comment }),
+  ).toBeVisible();
   await theirs.getByRole('button', { name: 'Resolve' }).click();
   const commented = await waitForMessageContaining({
     to: owner.email,
