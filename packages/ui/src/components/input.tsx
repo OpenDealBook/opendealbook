@@ -1,8 +1,13 @@
+'use client';
+
 import * as React from 'react';
 
+import { useAdoptEarlyText } from '#lib/use-adopt-early-text';
 import { cn } from '#lib/utils';
 
 function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
+  const ref = useAdoptEarlyText(props);
+
   return (
     <input
       type={type}
@@ -14,6 +19,7 @@ function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
         className,
       )}
       {...props}
+      ref={ref}
     />
   );
 }

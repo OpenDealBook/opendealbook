@@ -1,12 +1,19 @@
 'use client';
 
-import { type ReactNode, createContext, useContext, useState } from 'react';
+import {
+  type ChangeEvent,
+  type ReactNode,
+  createContext,
+  useContext,
+  useState,
+} from 'react';
 
 import { FileIcon } from 'lucide-react';
 
 import { Button } from '@odb/ui/button';
 import { DialogDescription, DialogHeader, DialogTitle } from '@odb/ui/dialog';
 import { Spinner } from '@odb/ui/spinner';
+import { useAdoptEarlyText } from '@odb/ui/use-adopt-early-text';
 
 import type { ActionResult } from '../actions/refusal';
 import { openAsk } from '../asks/lender-actions';
@@ -159,6 +166,17 @@ export function AskComposerForm({
   const track = useSendingRequests();
   const prompt = `What do you need from ${teamName(dealName)}?`;
 
+  function changeTitle(event: ChangeEvent<HTMLInputElement>) {
+    setTitle(event.target.value);
+  }
+
+  function changeBody(event: ChangeEvent<HTMLTextAreaElement>) {
+    setBody(event.target.value);
+  }
+
+  const titleRef = useAdoptEarlyText({ value: title, onChange: changeTitle });
+  const bodyRef = useAdoptEarlyText({ value: body, onChange: changeBody });
+
   function startNewDraft() {
     setTitle('');
     setBody('');
@@ -196,10 +214,11 @@ export function AskComposerForm({
         }}
       >
         <input
+          ref={titleRef}
           required
           autoComplete={'off'}
           value={title}
-          onChange={(event) => setTitle(event.target.value)}
+          onChange={changeTitle}
           aria-label={prompt}
           placeholder={prompt}
           className={
@@ -207,8 +226,9 @@ export function AskComposerForm({
           }
         />
         <textarea
+          ref={bodyRef}
           value={body}
-          onChange={(event) => setBody(event.target.value)}
+          onChange={changeBody}
           aria-label={'Detail (optional)'}
           placeholder={'Detail (optional)'}
           rows={1}

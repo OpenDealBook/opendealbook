@@ -64,7 +64,16 @@ export function DealsFilters(props: {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [search, setSearch] = useState(props.filters.q ?? '');
+  const urlSearch = props.filters.q ?? '';
+  const [search, setSearch] = useState(urlSearch);
+  const [lastUrlSearch, setLastUrlSearch] = useState(urlSearch);
+
+  // Not an effect: one would also run on mount and erase text typed before
+  // hydration.
+  if (urlSearch !== lastUrlSearch) {
+    setLastUrlSearch(urlSearch);
+    setSearch(urlSearch);
+  }
 
   function commit(next: URLSearchParams) {
     next.delete(DEAL_PARAM.cursor);
@@ -93,10 +102,6 @@ export function DealsFilters(props: {
       : [...current, value];
     setParam(key, next.join(','));
   }
-
-  useEffect(() => {
-    setSearch(props.filters.q ?? '');
-  }, [props.filters.q]);
 
   useEffect(() => {
     const current = searchParams.get(DEAL_PARAM.q) ?? '';

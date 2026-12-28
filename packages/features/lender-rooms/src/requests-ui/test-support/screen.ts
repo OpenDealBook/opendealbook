@@ -1,6 +1,7 @@
 import { type ReactNode, act } from 'react';
 
-import { type Root, createRoot } from 'react-dom/client';
+import { type Root, createRoot, hydrateRoot } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
 
@@ -12,6 +13,24 @@ export function show(ui: ReactNode) {
   document.body.append(container);
   root = createRoot(container);
   act(() => root!.render(ui));
+}
+
+export async function hydrateAfterTyping(
+  ui: ReactNode,
+  typed: Record<string, string>,
+) {
+  const page = document.createElement('div');
+  page.innerHTML = renderToString(ui);
+  document.body.append(page);
+  container = page;
+
+  for (const [name, value] of Object.entries(typed)) {
+    field(name).value = value;
+  }
+
+  await act(async () => {
+    root = hydrateRoot(page, ui);
+  });
 }
 
 export function clearScreen() {

@@ -22,6 +22,7 @@ import {
   dialogText,
   field,
   fields,
+  hydrateAfterTyping,
   pageText,
   press,
   settle,
@@ -96,6 +97,28 @@ beforeEach(() => {
 afterEach(clearScreen);
 
 describe('sending a request', () => {
+  it('sends a title and detail typed before the page was interactive', async () => {
+    await hydrateAfterTyping(
+      <AskComposerForm
+        roomId={ROOM}
+        privateFolderId={FOLDER}
+        dealName={null}
+      />,
+      { [TITLE]: 'Tax returns', 'Detail (optional)': 'The last three years' },
+    );
+
+    await submit(TITLE);
+
+    expect(fakeRoom.requests).toEqual([
+      {
+        roomId: ROOM,
+        title: 'Tax returns',
+        body: 'The last three years',
+        documentIds: [],
+      },
+    ]);
+  });
+
   it('sends from the title alone', async () => {
     showComposer();
 

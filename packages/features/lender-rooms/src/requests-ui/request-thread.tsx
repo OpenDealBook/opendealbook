@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { type ChangeEvent, useState } from 'react';
 
 import { DownloadIcon, FileIcon, FileXIcon } from 'lucide-react';
 
@@ -14,6 +14,7 @@ import { Badge } from '@odb/ui/badge';
 import { Input } from '@odb/ui/input';
 import { Label } from '@odb/ui/label';
 import { Textarea } from '@odb/ui/textarea';
+import { useAdoptEarlyText } from '@odb/ui/use-adopt-early-text';
 import { cn } from '@odb/ui/utils';
 
 import {
@@ -381,6 +382,12 @@ function ReplyBox({
 }) {
   const [body, setBody] = useState('');
 
+  function changeBody(event: ChangeEvent<HTMLTextAreaElement>) {
+    setBody(event.target.value);
+  }
+
+  const bodyRef = useAdoptEarlyText({ value: body, onChange: changeBody });
+
   return (
     <MessageWithAttachments
       roomId={roomId}
@@ -399,8 +406,9 @@ function ReplyBox({
       onSent={() => setBody('')}
     >
       <textarea
+        ref={bodyRef}
         value={body}
-        onChange={(event) => setBody(event.target.value)}
+        onChange={changeBody}
         aria-label={'Reply'}
         aria-describedby={'reply-keys'}
         placeholder={'Write a reply, attach files, or both'}

@@ -16,6 +16,7 @@ import {
   dialogText,
   field,
   fields,
+  hydrateAfterTyping,
   key,
   pageText,
   press,
@@ -355,6 +356,26 @@ describe('changing how a form is returned', () => {
 });
 
 describe('replying', () => {
+  it('sends a message typed before the page was interactive', async () => {
+    await hydrateAfterTyping(
+      <RequestThread
+        {...place}
+        lenderName={'Bluefin Test Lending'}
+        dealName={'Harbor Freight Co'}
+        request={ask}
+        thread={[]}
+        canAct
+      />,
+      { Reply: 'Adding context' },
+    );
+
+    await press('Send reply');
+
+    expect(fakeRoom.replies).toEqual([
+      { askId: 'ask-1', body: 'Adding context', documentIds: [] },
+    ]);
+  });
+
   it('sends a message', async () => {
     showThread(ask);
 

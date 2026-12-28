@@ -57,7 +57,8 @@
     "./tabs": "./src/components/tabs.tsx",
     "./template-field": "./src/components/template-field.tsx",
     "./textarea": "./src/components/textarea.tsx",
-    "./tooltip": "./src/components/tooltip.tsx"
+    "./tooltip": "./src/components/tooltip.tsx",
+    "./use-adopt-early-text": "./src/lib/use-adopt-early-text.ts"
   },
   "scripts": {
     "test": "vitest run",

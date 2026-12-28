@@ -1,8 +1,13 @@
+'use client';
+
 import * as React from 'react';
 
+import { useAdoptEarlyText } from '#lib/use-adopt-early-text';
 import { cn } from '#lib/utils';
 
 function Textarea({ className, ...props }: React.ComponentProps<'textarea'>) {
+  const ref = useAdoptEarlyText(props);
+
   return (
     <textarea
       data-slot="textarea"
@@ -11,6 +16,7 @@ function Textarea({ className, ...props }: React.ComponentProps<'textarea'>) {
         className,
       )}
       {...props}
+      ref={ref}
     />
   );
 }
