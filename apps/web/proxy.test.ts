@@ -31,6 +31,25 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+async function requestThroughGateway(path: string) {
+  const received: unknown[] = [];
+  const gateway = createServer((request, response) => {
+    received.push(request.url);
+    response.end(`gateway served ${request.url}`);
+  }).listen(0, '127.0.0.1');
+  await once(gateway, 'listening');
+  const { port } = gateway.address() as AddressInfo;
+  vi.stubEnv('SUPABASE_URL', `http://127.0.0.1:${port}`);
+
+  const proxied = await proxy(new NextRequest(`http://localhost${path}`));
+  const response = isRewrite(proxied)
+    ? await fetch(getRewrittenUrl(proxied)!)
+    : proxied;
+  gateway.close();
+
+  return { received, response };
+}
+
 describe('proxy', () => {
   it('forwards the request path and query to server components as x-request-path', async () => {
     const response = await proxy(
@@ -84,23 +103,40 @@ describe('proxy', () => {
     gateway.close();
   });
 
-  it('serves /supabase/<path> from the Supabase gateway at /<path>', async () => {
-    const gateway = createServer((request, response) => {
-      response.end(`gateway served ${request.url}`);
-    }).listen(0, '127.0.0.1');
-    await once(gateway, 'listening');
-    const { port } = gateway.address() as AddressInfo;
-    vi.stubEnv('SUPABASE_URL', `http://127.0.0.1:${port}`);
-
-    const response = await proxy(
-      new NextRequest('http://localhost/supabase/rest/v1/deals?select=id'),
+  it.each([
+    '/auth/v1/user',
+    '/rest/v1/deals?select=id',
+    '/rest/v1/items?select=a%2Fb',
+    '/storage/v1/object/public/account_image/logo.png',
+    '/realtime/v1/websocket',
+  ])('serves /supabase%s from the Supabase gateway', async (path) => {
+    const { received, response } = await requestThroughGateway(
+      `/supabase${path}`,
     );
-    expect(isRewrite(response)).toBe(true);
-    const served = await fetch(getRewrittenUrl(response)!);
 
-    expect(await served.text()).toBe('gateway served /rest/v1/deals?select=id');
-    gateway.close();
+    expect(received).toEqual([path]);
+    expect(await response.text()).toBe(`gateway served ${path}`);
   });
+
+  it.each([
+    '/supabase/pg/tables',
+    '/supabase/',
+    '/supabase/auth/x',
+    '/supabase/storage/x',
+    '/supabase/auth/..%2fpg/tables',
+    '/supabase/auth/v1/..%2f..%2fpg/tables',
+    '/supabase/storage/v1/object/a%2Fb',
+    '/supabase/rest/v1/x%5Cy',
+  ])(
+    'answers %s with 404 without reaching the Supabase gateway',
+    async (path) => {
+      const { received, response } = await requestThroughGateway(path);
+
+      expect(received).toEqual([]);
+      expect(response.status).toBe(404);
+      expect(await response.text()).toBe('');
+    },
+  );
 
   it('handles storage files whose names look like static assets', () => {
     expect(

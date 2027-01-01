@@ -1,7 +1,8 @@
 name: release
 
-# Publishes the images and manifests for a main push or a v* tag once ci,
-# integration, and e2e pass on that same commit. Only main pushes move :latest.
+# Publishes the images and the Helm chart for a main push or a v* tag once ci,
+# integration, and e2e pass on that same commit. Only main pushes move :latest,
+# and only on the images; the chart has no :latest.
 # The images build alongside the suites without pushing, and are rebuilt from that
 # cache and pushed once the suites pass.
 #
@@ -62,19 +63,19 @@ jobs:
     with:
       push: true
 
-  manifests:
+  chart:
     concurrency:
-      group: release-manifests-${{ github.ref }}
+      group: release-chart-${{ github.ref }}
       cancel-in-progress: true
     needs: images
     permissions:
       contents: read
       packages: write
-    uses: ./.github/workflows/publish-manifests.yml
+    uses: ./.github/workflows/publish-chart.yml
 
   latest:
     if: github.ref == 'refs/heads/main'
-    needs: manifests
+    needs: chart
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -91,19 +92,21 @@ jobs:
 
       - name: Install ORAS
         run: |
-          curl -fsSL "https://github.com/oras-project/oras/releases/download/v1.2.0/oras_1.2.0_linux_amd64.tar.gz" | tar -xz
-          install -m 0755 oras /usr/local/bin/oras
+          curl -fsSLO "https://github.com/oras-project/oras/releases/download/v1.2.0/oras_1.2.0_linux_amd64.tar.gz"
+          echo "5b3f1cbb86d869eee68120b9b45b9be983f3738442f87ee5f06b00edd0bab336  oras_1.2.0_linux_amd64.tar.gz" | sha256sum -c
+          tar -xzf oras_1.2.0_linux_amd64.tar.gz -C /usr/local/bin oras
 
       - name: Login to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u ${{ github.actor }} --password-stdin
 
       # The newest published commit, not this run's own, so an older commit that
-      # finishes late cannot move :latest backwards. Reading every source first
-      # keeps a missing one from leaving :latest split across commits.
+      # finishes late cannot move :latest backwards. The chart is published last,
+      # so its tag marks a complete release. Reading every source first keeps a
+      # missing one from leaving :latest split across commits.
       - name: Move latest to the newest published commit
         run: |
           repo=ghcr.io/opendealbook/opendealbook
-          sha=$(git rev-list --topo-order HEAD | grep -m1 -Fxf <(oras repo tags "$repo/manifests"))
-          sources=("$repo:sha-${sha:0:7}" "$repo-worker:sha-${sha:0:7}" "$repo/manifests:$sha")
+          sha=$(git rev-list --topo-order HEAD | cut -c1-7 | grep -m1 -Fxf <(oras repo tags ghcr.io/opendealbook/charts/opendealbook | sed 's/.*-sha-//'))
+          sources=("$repo:sha-$sha" "$repo-worker:sha-$sha" "$repo-migrations:sha-$sha")
           for source in "${sources[@]}"; do oras manifest fetch --descriptor "$source"; done
           for source in "${sources[@]}"; do oras tag "$source" latest; done

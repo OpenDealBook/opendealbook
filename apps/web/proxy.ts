@@ -20,10 +20,17 @@ export const config = {
 export default async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
-  if (pathname.startsWith('/supabase/')) {
+  if (
+    /^\/supabase\/(auth|rest|storage|realtime)\/v1\//.test(pathname) &&
+    !/%(2f|5c)/i.test(pathname)
+  ) {
     return NextResponse.rewrite(
       `${process.env.SUPABASE_URL}${pathname.slice('/supabase'.length)}${search}`,
     );
+  }
+
+  if (pathname.startsWith('/supabase/')) {
+    return new NextResponse(null, { status: 404 });
   }
 
   request.headers.set(

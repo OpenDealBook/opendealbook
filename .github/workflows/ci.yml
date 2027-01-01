@@ -1,6 +1,7 @@
 name: ci
 
-# Runs the fast gate (format, typecheck, lint, unit tests) on every PR targeting main.
+# Runs the fast gate (format, typecheck, lint, unit tests, Helm chart checks) on every
+# PR targeting main.
 # release.yml calls it for every push to main and every v* tag, before publishing.
 #
 # The e2e suite runs in e2e.yml. Package *.int.test.ts integration tests and the
@@ -55,3 +56,24 @@ jobs:
         run: |
           pnpm --filter web exec docuconf-t3 export env.ts --check contract.cue
           pnpm --filter workers exec docuconf-t3 export src/env.ts --check contract.cue
+
+  chart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v4.2.3
+
+      - name: Install CUE
+        run: |
+          curl -fsSLO "https://github.com/cue-lang/cue/releases/download/v0.17.1/cue_v0.17.1_linux_amd64.tar.gz"
+          echo "a39b0c97695069d95d276d99be0f5dbabb081d801bfdc9ba49b76efaf94e2369  cue_v0.17.1_linux_amd64.tar.gz" | sha256sum -c
+          tar -xzf cue_v0.17.1_linux_amd64.tar.gz -C /usr/local/bin cue
+
+      - name: Validate the Helm chart
+        run: make -C charts/opendealbook validate

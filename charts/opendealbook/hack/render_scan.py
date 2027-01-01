@@ -3,10 +3,12 @@
 ghcr.io/opendealbook/, exposes the web Service itself, runs a Deployment as
 another ServiceAccount than expected, does not render exactly that ServiceAccount
 (or renders any when it already exists), gives a pod other pull Secrets than expected,
-does not migrate the database in one hook Job before the workloads roll, or does not
-create its own pull Secret before that Job and keep it for the workloads.
+does not migrate the database in one hook Job before the workloads roll, does not
+create its own pull Secret before that Job and keep it for the workloads, or sets a
+Nango env.
 The images are published only there and are private, the platform repo owns the
-Ingress, and Kubernetes refuses pods whose ServiceAccount does not exist."""
+Ingress and deploys no Nango, and Kubernetes refuses pods whose ServiceAccount does
+not exist."""
 import argparse
 import base64
 import json
@@ -46,6 +48,7 @@ DATABASE_URL_RE = re.compile(
     r"- name: DATABASE_URL\n +valueFrom:\n +secretKeyRef:\n +name: opendealbook-secrets\n +key: DATABASE_URL$", re.M)
 TMP_MOUNT_RE = re.compile(r"- name: (\S+)\n +mountPath: /tmp$", re.M)
 EMPTY_DIR_RE = re.compile(r"- name: (\S+)\n +emptyDir:", re.M)
+NANGO_ENV_RE = re.compile(r"^ +(- name: .*nango.*)$", re.M | re.I)
 
 def registry_logins(secret):
     config = DOCKER_CONFIG_RE.search(secret)
@@ -123,6 +126,7 @@ def main(rendered, service_account, service_account_exists, listed, credentials,
     images = sorted(set(IMAGE_RE.findall(rendered)))
     bad = [f"image outside {REGISTRY}: {i}" for i in images if not i.startswith(REGISTRY)]
     bad += [f"exposure resource rendered: {kind}" for kind in EXPOSURE_RE.findall(rendered)]
+    bad += [f"Nango env rendered: {line}" for line in NANGO_ENV_RE.findall(rendered)]
     docs = re.split(r"^---$", rendered, flags=re.M)
     if not any(SERVICE_RE.search(d) and WEB_NAME_RE.search(d) for d in docs):
         bad.append("web Service missing")

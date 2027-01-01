@@ -19,8 +19,8 @@ client-transition paperwork are first-class diligence artifacts.
 
 The platform can run in two shapes from one codebase:
 
-- A public hosted instance (marketing site on) at opendealbook.com.
-- A private self-hosted install (marketing site off, boots straight to the app).
+- A public hosted instance (marketing site off, boots straight to the app) at app.opendealbook.com.
+- A private self-hosted install (marketing site on).
 
 The split is a config flag; see [Configuration](configuration.md).
 

@@ -1,8 +1,8 @@
 # OpenDealbook chart (Hybrid C / CUE)
 
-Two workloads from one image: the Next.js `web` Deployment (+ Service) and the
-long-lived Temporal `workers` Deployment. Authored in CUE, not hand-written
-Helm templates.
+Three Deployments from two images: the Next.js `web` Deployment (+ Service) on
+`image`, and the long-lived Temporal `workers` and `workers-bulk` Deployments on
+`workerImage`. Authored in CUE, not hand-written Helm templates.
 
 ## How it is built
 
@@ -18,7 +18,7 @@ cue/
   values.cue           #Values contract (mirrors values.yaml + values.schema.json)
   fixture.cue          concrete #Values instance used to generate + vet
   holes.cue            the closed set of allowed Helm holes (+ sentinel map)
-  workload.cue         web Deployment + Service, workers Deployment
+  workload.cue         web Deployment + Service, workers + workers-bulk Deployments
   generate.cue         marshals objects, swaps sentinels for holes -> `generated`
 templates/
   _helpers.tpl         name / fullname / chart / labels / selectorLabels helpers
@@ -128,10 +128,11 @@ helm install odb charts/opendealbook \
 ```
 
 The platform attaches networking to the web `Service` (or lets the chart render
-an `Ingress`/`HTTPRoute`; see [Ingress](#ingress)). How the platform publishes,
-syncs, or promotes the chart — GitOps or otherwise — is out of scope for this
-chart and lives in the platform repo, not here. This lane does not log in to or
-push to any registry.
+an `Ingress`/`HTTPRoute`; see [Ingress](#ingress)). CI publishes the chart to
+`oci://ghcr.io/opendealbook/charts/opendealbook`
+(`.github/workflows/publish-chart.yml`); the chart's `make` targets do not push.
+How the platform syncs or promotes the chart, with GitOps or otherwise, is out
+of scope for this chart and lives in the platform repo, not here.
 
 The Deployments run as the ServiceAccount the chart creates, named
 `serviceAccount.name` or, when that is empty, the release full name. With
@@ -140,12 +141,12 @@ existing `serviceAccount.name`.
 
 ## Secrets (ESO / OpenBao)
 
-Both workloads load secrets via `envFrom.secretRef` -> `opendealbook-secrets`;
+All three Deployments load secrets via `envFrom.secretRef` -> `opendealbook-secrets`;
 the chart never inlines those secrets. That Secret is synced by an ESO
 `ExternalSecret` authored in `composites/<cluster>/externalsecrets.cue`
 (`secretStoreRef: openbao-backend`), following the repo pattern. Expected keys:
-`SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
-`DATABASE_URL`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `NANGO_SECRET_KEY`,
+`SUPABASE_PUBLIC_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
+`DATABASE_URL`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
 `NOVU_API_KEY`, `DOCUMENSO_API_KEY`, `DOCUMENSO_WEBHOOK_SECRET`, `LLM_ENDPOINT`,
 `LLM_API_KEY`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASSWORD`,
 `EMAIL_TLS`, `EMAIL_SENDER`, `EMAIL_SENDER_NAME`. Seed
@@ -202,16 +203,10 @@ webhooks:
    `DOCUMENT_REJECTED`, `DOCUMENT_CANCELLED`, `RECIPIENT_EXPIRED`. Documenso must
    list that host in `NEXT_PRIVATE_WEBHOOK_SSRF_BYPASS_HOSTS`.
 
-## Open decisions (carried from k8-infra infrastructure/opendealbook/DECISIONS.md)
+## Open decisions
 
 1. Target cluster (no dedicated prod cluster; `home` vs new `composites/<prod>/`).
-2. Supabase: managed (Supabase Cloud) vs self-hosted in-cluster on CNPG.
-3. Container registry + image build/CI + Dockerfile (`apps/web`, `apps/workers`
-   have no Dockerfile; single vs split image; private -> imagePullSecret).
-4. Domain + TLS issuer (`opendealbook.com` covered by neither existing issuer).
-5. Which dependencies run in-cluster vs managed (Temporal, Nango, Documenso,
-   Gotenberg, Docling, Novu, observability — see DEPENDENCIES.md).
-6. Observability: in-cluster LGTM vs Grafana Cloud forwarder.
-7. Storage classes / PVC sizes if Postgres or object storage runs in-cluster.
-8. Single vs multi-tenant cluster (NetworkPolicy, ResourceQuota, blast radius).
-9. Workers entrypoint + web health route (`workers.command`; `web.probePath`).
+2. Domain + TLS issuer (`opendealbook.com` covered by neither existing issuer).
+3. Observability: in-cluster LGTM vs Grafana Cloud forwarder.
+4. Storage classes / PVC sizes for the in-cluster Postgres and object storage.
+5. Single vs multi-tenant cluster (NetworkPolicy, ResourceQuota, blast radius).

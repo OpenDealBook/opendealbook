@@ -65,7 +65,7 @@ calendar push (see [Due diligence](due-diligence.md)).
 | Variable | Unlocks |
 | --- | --- |
 | `NANGO_SECRET_KEY` | Nango server credential |
-| `NANGO_HOST` / `NANGO_SERVER_URL` | Nango host |
+| `NANGO_HOST` | Base URL of the Nango instance (default `http://localhost:3003`) |
 | `NANGO_GMAIL_INTEGRATION_ID` | Gmail mailbox send |
 | `NANGO_MICROSOFT_INTEGRATION_ID` | Microsoft 365 mailbox send |
 | `NANGO_GOOGLE_CALENDAR_INTEGRATION_ID` | Google Calendar push |
@@ -209,8 +209,8 @@ This is the transactional mailer, separate from the send-as-user outreach mailbo
 | `ENABLE_MARKETING` | Default on; set to `false` to disable the public marketing surface. Read on the server at request time, so one image serves every install |
 
 With marketing off, the app boots straight to auth and the app, and the public pages, robots,
-and sitemap are gated off. This is the difference between the public hosted instance (on) and a
-private self-hosted install (off).
+and sitemap are gated off. This is the difference between the public hosted instance (off) and a
+private self-hosted install (on).
 
 ## Deploy prerequisites
 

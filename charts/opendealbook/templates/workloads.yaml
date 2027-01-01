@@ -57,8 +57,6 @@ spec:
               value: http://novu-api.novu.svc.cluster.local:3000
             - name: DOCUMENSO_URL
               value: http://documenso.documenso.svc.cluster.local:3000
-            - name: NANGO_SERVER_URL
-              value: http://nango-server.nango.svc.cluster.local:3003
             - name: ENABLE_MARKETING
               value: "{{ .Values.marketing.enabled }}"
             - name: ENABLE_BILLING
@@ -163,8 +161,6 @@ spec:
               value: http://novu-api.novu.svc.cluster.local:3000
             - name: DOCUMENSO_URL
               value: http://documenso.documenso.svc.cluster.local:3000
-            - name: NANGO_SERVER_URL
-              value: http://nango-server.nango.svc.cluster.local:3003
             - name: WORKER_QUEUE
               value: main
           envFrom:
@@ -239,8 +235,6 @@ spec:
               value: http://novu-api.novu.svc.cluster.local:3000
             - name: DOCUMENSO_URL
               value: http://documenso.documenso.svc.cluster.local:3000
-            - name: NANGO_SERVER_URL
-              value: http://nango-server.nango.svc.cluster.local:3003
             - name: OTEL_SERVICE_NAME
               value: opendealbook-workers-bulk
             - name: WORKER_QUEUE
@@ -380,8 +374,6 @@ spec:
               value: http://novu-api.novu.svc.cluster.local:3000
             - name: DOCUMENSO_URL
               value: http://documenso.documenso.svc.cluster.local:3000
-            - name: NANGO_SERVER_URL
-              value: http://nango-server.nango.svc.cluster.local:3003
             - name: NOVU_BRIDGE_URL
               value: http://{{ include "opendealbook.fullname" . }}-web.{{ .Release.Namespace }}.svc.cluster.local:3000/api/novu
           envFrom:

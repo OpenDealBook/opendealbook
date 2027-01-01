@@ -5,6 +5,7 @@ import { generateStructured } from '@odb/ai/server';
 import { appendDealEvent } from '@odb/events';
 import { enhanceAction } from '@odb/next/actions';
 import { getSupabaseServerClient } from '@odb/supabase/server';
+import { storageKeyName } from '@odb/supabase/storage-key';
 
 import {
   attachMeetingRecordingSchema,
@@ -20,7 +21,7 @@ const SUMMARY_SYSTEM =
 
 export const createMeetingRecordingUploadUrl = enhanceAction(
   async (data) => {
-    const path = `deal/${data.deal_id}/${data.meeting_id}/${data.filename}`;
+    const path = `deal/${data.deal_id}/${data.meeting_id}/${crypto.randomUUID()}-${storageKeyName(data.filename)}`;
 
     const { data: signed, error } = await getSupabaseServerClient()
       .storage.from(BUCKET)
@@ -35,9 +36,29 @@ export const createMeetingRecordingUploadUrl = enhanceAction(
   { auth: true, schema: meetingRecordingUploadUrlSchema },
 );
 
+async function fetchRecordingPath(
+  client: ReturnType<typeof getSupabaseServerClient>,
+  meetingId: string,
+  dealId: string,
+) {
+  const { data: meeting } = await client
+    .from('meeting')
+    .select('recording_path')
+    .eq('id', meetingId)
+    .eq('deal_id', dealId)
+    .single()
+    .throwOnError();
+
+  return meeting.recording_path;
+}
+
 export const attachMeetingRecording = enhanceAction(
   async (data) => {
     const client = getSupabaseServerClient();
+
+    const replacedPath =
+      data.recording_path &&
+      (await fetchRecordingPath(client, data.id, data.deal_id));
 
     await appendDealEvent(client, {
       dealId: data.deal_id,
@@ -46,6 +67,7 @@ export const attachMeetingRecording = enhanceAction(
       eventType: 'meeting.updated',
       payload: {
         recording_path: data.recording_path ?? null,
+        ...(replacedPath && { replaced_recording_path: replacedPath }),
         transcript_path: data.transcript_path ?? null,
         transcript_text: data.transcript_text ?? null,
       },

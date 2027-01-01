@@ -1,4 +1,4 @@
-name: publish-manifests
+name: publish-chart
 
 # Publishes the opendealbook Helm chart to
 # oci://ghcr.io/opendealbook/charts/opendealbook, one version per commit
@@ -10,7 +10,7 @@ on:
   workflow_call:
 
 jobs:
-  publish:
+  publish-chart:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -23,7 +23,7 @@ jobs:
       - name: Set up Helm
         uses: azure/setup-helm@v4
         with:
-          version: v3.16.2
+          version: v4.2.3
 
       - name: Login to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u ${{ github.actor }} --password-stdin
@@ -31,7 +31,7 @@ jobs:
       - name: Publish chart
         run: |
           tag="sha-${GITHUB_SHA::7}"
-          version="$(yq .version charts/opendealbook/Chart.yaml)-$tag"
+          version="$(helm show chart charts/opendealbook | sed -n 's/^version: //p')-$tag"
           helm package charts/opendealbook --version "$version" --app-version "$tag"
           helm push "opendealbook-$version.tgz" oci://ghcr.io/opendealbook/charts
           echo "Published: oci://ghcr.io/opendealbook/charts/opendealbook --version $version" >> "$GITHUB_STEP_SUMMARY"
