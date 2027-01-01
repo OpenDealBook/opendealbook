@@ -20,6 +20,8 @@ _env: [for k, v in values.env {name: k, value: v}]
 
 _envFrom: [{secretRef: name: values.secretName}]
 
+_imagePullSecrets: [{name: #holes.pullSecrets}]
+
 _web: #Deployment & {
 	metadata: {
 		name:   "\(#holes.fullname)-web"
@@ -32,7 +34,8 @@ _web: #Deployment & {
 		template: {
 			metadata: labels: _selectorWeb
 			spec: {
-				serviceAccountName: values.serviceAccountName
+				serviceAccountName: #holes.serviceAccount
+				imagePullSecrets:   _imagePullSecrets
 				securityContext: {
 					runAsNonRoot: true
 					runAsUser:    1000
@@ -178,7 +181,8 @@ _worker: {
 			template: {
 				metadata: labels: _selector
 				spec: {
-					serviceAccountName: values.serviceAccountName
+					serviceAccountName: #holes.serviceAccount
+					imagePullSecrets:   _imagePullSecrets
 					securityContext: {
 						runAsNonRoot: true
 						runAsUser:    1000
@@ -307,7 +311,8 @@ _novuSync: #Job & {
 		}
 	}
 	spec: template: spec: {
-		restartPolicy: "OnFailure"
+		restartPolicy:    "OnFailure"
+		imagePullSecrets: _imagePullSecrets
 		securityContext: {
 			runAsNonRoot: true
 			runAsUser:    1000

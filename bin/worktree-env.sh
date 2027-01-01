@@ -137,10 +137,10 @@ while read -r _odb_name _odb_port; do
   export "$_odb_name=$_odb_port"
 done < <(odb_ports_for "$ODB_SLOT")
 export SUPABASE_URL=http://127.0.0.1:$SUPABASE_API_PORT
+export SUPABASE_PUBLIC_URL=http://127.0.0.1:$SUPABASE_API_PORT
 export SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:$SUPABASE_DB_PORT/postgres
 export SUPABASE_DB_CONTAINER=$COMPOSE_PROJECT_NAME-db-1
 export NEXT_PUBLIC_SITE_URL=http://localhost:$APP_PORT
-export NEXT_PUBLIC_SUPABASE_URL=$SUPABASE_URL
 export TEMPORAL_ADDRESS=127.0.0.1:$TEMPORAL_PORT
 export DOCUMENSO_URL=http://localhost:$DOCUMENSO_PORT
 export NANGO_HOST=http://localhost:$NANGO_PORT

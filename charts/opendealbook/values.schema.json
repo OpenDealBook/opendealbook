@@ -9,6 +9,7 @@
     "marketing",
     "image",
     "workerImage",
+    "migrationsImage",
     "web",
     "workers",
     "workersBulk"
@@ -66,6 +67,40 @@
         "tag": { "type": "string", "minLength": 1 }
       }
     },
+    "migrationsImage": {
+      "type": "object",
+      "description": "Applies the database migrations before every install and upgrade (see Dockerfile.migrations).",
+      "required": ["repository", "tag"],
+      "additionalProperties": false,
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string", "minLength": 1 }
+      }
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "description": "Existing pull Secrets in the release namespace, used by every pod.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string" }
+        }
+      }
+    },
+    "imageCredentials": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Registry login from which the chart creates one more pull Secret, used by every pod. Empty creates none; otherwise all three keys are required.",
+      "if": { "minProperties": 1 },
+      "then": { "required": ["registry", "username", "password"] },
+      "properties": {
+        "registry": { "type": "string" },
+        "username": { "type": "string" },
+        "password": { "type": "string" }
+      }
+    },
     "serviceAccount": {
       "type": "object",
       "additionalProperties": false,
@@ -118,7 +153,6 @@
       }
     },
     "secretName": { "type": "string" },
-    "serviceAccountName": { "type": "string" },
     "env": { "type": "object", "additionalProperties": { "type": "string" } },
     "web": {
       "type": "object",

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import type { Metadata, Viewport } from 'next';
+import { connection } from 'next/server';
 
 import { fontVariables } from '~/app/fonts';
 import { AnalyticsProvider } from '~/components/analytics-provider';
@@ -49,9 +50,19 @@ export const viewport: Viewport = {
   themeColor: '#141A17',
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  await connection();
+
   return (
-    <html lang={appConfig.locale} suppressHydrationWarning>
+    <html
+      lang={appConfig.locale}
+      data-supabase-anon-key={process.env.SUPABASE_ANON_KEY}
+      suppressHydrationWarning
+    >
       <body className={fontVariables}>
         <RootProviders>
           <AnalyticsProvider>

@@ -20,7 +20,7 @@ spec:
         {{- include "opendealbook.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: web
     spec:
-      serviceAccountName: opendealbook
+      serviceAccountName: {{ include "opendealbook.serviceAccountName" . }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -57,8 +57,6 @@ spec:
               value: http://novu-api.novu.svc.cluster.local:3000
             - name: DOCUMENSO_URL
               value: http://documenso.documenso.svc.cluster.local:3000
-            - name: NANGO_SERVER_URL
-              value: http://nango-server.nango.svc.cluster.local:3003
             - name: ENABLE_MARKETING
               value: "{{ .Values.marketing.enabled }}"
             - name: ENABLE_BILLING
@@ -97,6 +95,8 @@ spec:
                 - ALL
             seccompProfile:
               type: RuntimeDefault
+      imagePullSecrets:
+        {{- include "opendealbook.imagePullSecrets" . | nindent 8 }}
 ---
 apiVersion: v1
 kind: Service
@@ -135,14 +135,7 @@ spec:
         {{- include "opendealbook.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: workers
     spec:
-      serviceAccountName: opendealbook
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 1000
-        runAsGroup: 1000
-        fsGroup: 1000
-        seccompProfile:
-          type: RuntimeDefault
+      serviceAccountName: {{ include "opendealbook.serviceAccountName" . }}
       containers:
         - name: workers
           image: {{ .Values.workerImage.repository }}:{{ .Values.workerImage.tag }}
@@ -168,8 +161,6 @@ spec:
               value: http://novu-api.novu.svc.cluster.local:3000
             - name: DOCUMENSO_URL
               value: http://documenso.documenso.svc.cluster.local:3000
-            - name: NANGO_SERVER_URL
-              value: http://nango-server.nango.svc.cluster.local:3003
             - name: WORKER_QUEUE
               value: main
           envFrom:
@@ -190,6 +181,15 @@ spec:
                 - ALL
             seccompProfile:
               type: RuntimeDefault
+      imagePullSecrets:
+        {{- include "opendealbook.imagePullSecrets" . | nindent 8 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -211,14 +211,7 @@ spec:
         {{- include "opendealbook.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: workers-bulk
     spec:
-      serviceAccountName: opendealbook
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 1000
-        runAsGroup: 1000
-        fsGroup: 1000
-        seccompProfile:
-          type: RuntimeDefault
+      serviceAccountName: {{ include "opendealbook.serviceAccountName" . }}
       containers:
         - name: workers
           image: {{ .Values.workerImage.repository }}:{{ .Values.workerImage.tag }}
@@ -242,8 +235,6 @@ spec:
               value: http://novu-api.novu.svc.cluster.local:3000
             - name: DOCUMENSO_URL
               value: http://documenso.documenso.svc.cluster.local:3000
-            - name: NANGO_SERVER_URL
-              value: http://nango-server.nango.svc.cluster.local:3003
             - name: OTEL_SERVICE_NAME
               value: opendealbook-workers-bulk
             - name: WORKER_QUEUE
@@ -266,6 +257,15 @@ spec:
                 - ALL
             seccompProfile:
               type: RuntimeDefault
+      imagePullSecrets:
+        {{- include "opendealbook.imagePullSecrets" . | nindent 8 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
 ---
 apiVersion: batch/v1
 kind: Job
@@ -374,8 +374,6 @@ spec:
               value: http://novu-api.novu.svc.cluster.local:3000
             - name: DOCUMENSO_URL
               value: http://documenso.documenso.svc.cluster.local:3000
-            - name: NANGO_SERVER_URL
-              value: http://nango-server.nango.svc.cluster.local:3003
             - name: NOVU_BRIDGE_URL
               value: http://{{ include "opendealbook.fullname" . }}-web.{{ .Release.Namespace }}.svc.cluster.local:3000/api/novu
           envFrom:
@@ -396,29 +394,6 @@ spec:
                 - ALL
             seccompProfile:
               type: RuntimeDefault
----
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: {{ include "opendealbook.fullname" . }}-web
-  labels:
-    {{- include "opendealbook.labels" . | nindent 4 }}
-  annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-clifton-quest
-spec:
-  tls:
-    - hosts:
-        - app.opendealbook.com
-      secretName: opendealbook-web-tls
-  rules:
-    - host: app.opendealbook.com
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: {{ include "opendealbook.fullname" . }}-web
-                port:
-                  number: 3000
+      imagePullSecrets:
+        {{- include "opendealbook.imagePullSecrets" . | nindent 8 }}
 

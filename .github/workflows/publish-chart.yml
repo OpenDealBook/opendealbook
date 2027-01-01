@@ -1,0 +1,37 @@
+name: publish-chart
+
+# Publishes the opendealbook Helm chart to
+# oci://ghcr.io/opendealbook/charts/opendealbook, one version per commit
+# (<Chart.yaml version>-sha-<short sha>), so the platform repo can pin an exact
+# commit and render the chart with its own values. The short sha matches the image
+# tag from build-image.yml. release.yml calls it once the images are pushed.
+
+on:
+  workflow_call:
+
+jobs:
+  publish-chart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v4.2.3
+
+      - name: Login to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u ${{ github.actor }} --password-stdin
+
+      - name: Publish chart
+        run: |
+          tag="sha-${GITHUB_SHA::7}"
+          version="$(helm show chart charts/opendealbook | sed -n 's/^version: //p')-$tag"
+          helm package charts/opendealbook --version "$version" --app-version "$tag"
+          helm push "opendealbook-$version.tgz" oci://ghcr.io/opendealbook/charts
+          echo "Published: oci://ghcr.io/opendealbook/charts/opendealbook --version $version" >> "$GITHUB_STEP_SUMMARY"

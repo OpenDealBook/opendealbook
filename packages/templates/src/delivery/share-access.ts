@@ -7,7 +7,7 @@ import {
   sellerRoomPath,
   sellerSignInPath,
 } from '@odb/seller-rooms/members/entry-rules.ts';
-import type { Database } from '@odb/supabase';
+import { type Database, browserStorageUrl } from '@odb/supabase';
 
 import { GENERATED_BUCKET, SIGNED_URL_SECONDS } from '../storage';
 
@@ -91,5 +91,5 @@ export async function respondToSellerShareRequest({
     })
     .throwOnError();
 
-  return Response.redirect(signed.signedUrl, 307);
+  return Response.redirect(browserStorageUrl(signed.signedUrl), 307);
 }

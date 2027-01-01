@@ -1,0 +1,112 @@
+name: release
+
+# Publishes the images and the Helm chart for a main push or a v* tag once ci,
+# integration, and e2e pass on that same commit. Only main pushes move :latest,
+# and only on the images; the chart has no :latest.
+# The images build alongside the suites without pushing, and are rebuilt from that
+# cache and pushed once the suites pass.
+#
+# Every job but latest has a per-ref group, so a newer push cancels this run's
+# unfinished jobs; the called workflows' per-run groups outside pull requests leave
+# that to these. latest's group never cancels a running mover, so :latest is
+# never left split.
+#
+# Never rerun a build-image or publish-manifests run from before this workflow
+# existed, and never push a v* tag on a commit from before it: either runs that
+# commit's own workflow files, so it publishes without these suites and moves
+# :latest back to that commit.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    concurrency:
+      group: release-ci-${{ github.ref }}
+      cancel-in-progress: true
+    uses: ./.github/workflows/ci.yml
+
+  integration:
+    concurrency:
+      group: release-integration-${{ github.ref }}
+      cancel-in-progress: true
+    uses: ./.github/workflows/integration.yml
+
+  e2e:
+    concurrency:
+      group: release-e2e-${{ github.ref }}
+      cancel-in-progress: true
+    uses: ./.github/workflows/e2e.yml
+
+  build:
+    concurrency:
+      group: release-build-${{ github.ref }}
+      cancel-in-progress: true
+    uses: ./.github/workflows/build-image.yml
+    with:
+      push: false
+
+  images:
+    concurrency:
+      group: release-images-${{ github.ref }}
+      cancel-in-progress: true
+    needs: [ci, integration, e2e, build]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/build-image.yml
+    with:
+      push: true
+
+  chart:
+    concurrency:
+      group: release-chart-${{ github.ref }}
+      cancel-in-progress: true
+    needs: images
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publish-chart.yml
+
+  latest:
+    if: github.ref == 'refs/heads/main'
+    needs: chart
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    timeout-minutes: 10
+    concurrency:
+      group: move-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Install ORAS
+        run: |
+          curl -fsSLO "https://github.com/oras-project/oras/releases/download/v1.2.0/oras_1.2.0_linux_amd64.tar.gz"
+          echo "5b3f1cbb86d869eee68120b9b45b9be983f3738442f87ee5f06b00edd0bab336  oras_1.2.0_linux_amd64.tar.gz" | sha256sum -c
+          tar -xzf oras_1.2.0_linux_amd64.tar.gz -C /usr/local/bin oras
+
+      - name: Login to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u ${{ github.actor }} --password-stdin
+
+      # The newest published commit, not this run's own, so an older commit that
+      # finishes late cannot move :latest backwards. The chart is published last,
+      # so its tag marks a complete release. Reading every source first keeps a
+      # missing one from leaving :latest split across commits.
+      - name: Move latest to the newest published commit
+        run: |
+          repo=ghcr.io/opendealbook/opendealbook
+          sha=$(git rev-list --topo-order HEAD | cut -c1-7 | grep -m1 -Fxf <(oras repo tags ghcr.io/opendealbook/charts/opendealbook | sed 's/.*-sha-//'))
+          sources=("$repo:sha-$sha" "$repo-worker:sha-$sha" "$repo-migrations:sha-$sha")
+          for source in "${sources[@]}"; do oras manifest fetch --descriptor "$source"; done
+          for source in "${sources[@]}"; do oras tag "$source" latest; done

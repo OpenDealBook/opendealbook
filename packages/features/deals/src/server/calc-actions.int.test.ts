@@ -423,7 +423,7 @@ async function signedInMember(role: 'member' | 'viewer') {
     })
     .throwOnError();
   const member = createClient<Database>(
-    process.env.NEXT_PUBLIC_SUPABASE_URL ?? 'http://127.0.0.1:54321',
+    process.env.SUPABASE_URL ?? 'http://127.0.0.1:54321',
     (account.user as unknown as { supabaseKey: string }).supabaseKey,
     { auth: { persistSession: false, autoRefreshToken: false } },
   );

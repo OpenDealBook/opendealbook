@@ -1,8 +1,8 @@
 # OpenDealbook chart (Hybrid C / CUE)
 
-Two workloads from one image: the Next.js `web` Deployment (+ Service) and the
-long-lived Temporal `workers` Deployment. Authored in CUE, not hand-written
-Helm templates.
+Three Deployments from two images: the Next.js `web` Deployment (+ Service) on
+`image`, and the long-lived Temporal `workers` and `workers-bulk` Deployments on
+`workerImage`. Authored in CUE, not hand-written Helm templates.
 
 ## How it is built
 
@@ -18,12 +18,12 @@ cue/
   values.cue           #Values contract (mirrors values.yaml + values.schema.json)
   fixture.cue          concrete #Values instance used to generate + vet
   holes.cue            the closed set of allowed Helm holes (+ sentinel map)
-  workload.cue         web Deployment + Service, workers Deployment
+  workload.cue         web Deployment + Service, workers + workers-bulk Deployments
   generate.cue         marshals objects, swaps sentinels for holes -> `generated`
 templates/
   _helpers.tpl         name / fullname / chart / labels / selectorLabels helpers
   workloads.yaml       GENERATED — do not edit; run `make generate`
-  hooks.yaml           hand-written hooks slot (empty until migrations exist)
+  hooks.yaml           hand-written migration hook Job
 hack/hole_scan.py      enforces the allowed-hole set
 Makefile               make generate | make validate
 values.yaml            defaults; only the holes are live at render time
@@ -42,16 +42,18 @@ values.schema.json     XApp contract
 {{ .Values.workerImage.tag }}
 {{ .Values.marketing.enabled }}
 {{ include "opendealbook.fullname" . }}
+{{ include "opendealbook.serviceAccountName" . }}
 {{ .Release.Namespace }}
 {{- include "opendealbook.labels" . | nindent N }}
 {{- include "opendealbook.selectorLabels" . | nindent N }}
+{{- include "opendealbook.imagePullSecrets" . | nindent N }}
 ```
 
 ### Regenerate and validate
 
 ```
 make generate    # cue export -> templates/workloads.yaml
-make validate    # cue vet -c ; drift check ; helm lint ; hole scan ; rendered cue vet
+make validate    # cue vet -c ; drift check ; helm lint ; hole scan ; render scan ; rendered cue vet
 ```
 
 `cue mod tidy` is run in `cue/`. Tooling used: cue v0.17.1, helm v4.2.3,
@@ -94,9 +96,9 @@ backend; what sits in front of it is a toggle, not a hardcoded controller.
 
 | `ingress.enabled` | `ingress.type` | Rendered |
 | --- | --- | --- |
-| `true` (default) | `ingress` (default) | a classic `networking.k8s.io` `Ingress` |
+| `true` | `ingress` (default) | a classic `networking.k8s.io` `Ingress` |
 | `true` | `gateway` | a `gateway.networking.k8s.io` `HTTPRoute` |
-| `false` | — | nothing; bring your own ingress/gateway, attach it to the Service |
+| `false` (default) | any | nothing; bring your own ingress/gateway, attach it to the Service |
 
 Both render from generic values, with no controller assumed:
 
@@ -126,26 +128,51 @@ helm install odb charts/opendealbook \
 ```
 
 The platform attaches networking to the web `Service` (or lets the chart render
-an `Ingress`/`HTTPRoute`; see [Ingress](#ingress)). How the platform publishes,
-syncs, or promotes the chart — GitOps or otherwise — is out of scope for this
-chart and lives in the platform repo, not here. This lane does not log in to or
-push to any registry.
+an `Ingress`/`HTTPRoute`; see [Ingress](#ingress)). CI publishes the chart to
+`oci://ghcr.io/opendealbook/charts/opendealbook`
+(`.github/workflows/publish-chart.yml`); the chart's `make` targets do not push.
+How the platform syncs or promotes the chart, with GitOps or otherwise, is out
+of scope for this chart and lives in the platform repo, not here.
+
+The Deployments run as the ServiceAccount the chart creates, named
+`serviceAccount.name` or, when that is empty, the release full name. With
+`serviceAccount.create: false` the chart creates none and they run as the
+existing `serviceAccount.name`.
 
 ## Secrets (ESO / OpenBao)
 
-Both workloads load secrets via `envFrom.secretRef` -> `opendealbook-secrets`;
-the chart never inlines secret material. That Secret is synced by an ESO
+All three Deployments load secrets via `envFrom.secretRef` -> `opendealbook-secrets`;
+the chart never inlines those secrets. That Secret is synced by an ESO
 `ExternalSecret` authored in `composites/<cluster>/externalsecrets.cue`
 (`secretStoreRef: openbao-backend`), following the repo pattern. Expected keys:
-`SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
-`DATABASE_URL`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `NANGO_SECRET_KEY`,
+`SUPABASE_PUBLIC_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
+`DATABASE_URL`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
 `NOVU_API_KEY`, `DOCUMENSO_API_KEY`, `DOCUMENSO_WEBHOOK_SECRET`, `LLM_ENDPOINT`,
 `LLM_API_KEY`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASSWORD`,
 `EMAIL_TLS`, `EMAIL_SENDER`, `EMAIL_SENDER_NAME`. Seed
 OpenBao (`bao kv put secret/<env>/opendealbook ...`) before the ExternalSecret
 can sync.
 
+Every pod pulls its private `ghcr.io/opendealbook` image with the
+`kubernetes.io/dockerconfigjson` Secrets listed in `imagePullSecrets`. The
+default is `opendealbook-ghcr-pull`, which the platform repo syncs into the
+release namespace. Setting `imageCredentials.registry`, `.username` and
+`.password` (all three, or the render fails) makes the chart create one more,
+`<fullname>-image-pull`, that every pod uses as well. It is a hook that runs
+before the migration Job on every install and upgrade. Credentials passed as
+values are stored wherever the values are stored.
+
 ## Hook Jobs and cross-namespace addresses
+
+`<fullname>-migrations` runs before every install and upgrade and applies the
+database migrations to the `DATABASE_URL` in `opendealbook-secrets`, so that
+Secret must exist before the first install. The Job tries once. If it fails, the
+rollout stops, the old pods keep serving, and the failed pod keeps its logs until
+the next deploy replaces the Job. On a first install it fails until Supabase has
+created its `auth` and `storage` schemas; retry the deploy then. Set
+`migrationsImage.tag` to the same commit as `image.tag` and `workerImage.tag`.
+The Job requests 100m CPU and 256Mi memory, with a 512Mi memory limit. After 10
+minutes Kubernetes fails it and deletes a pod that is still running, logs included.
 
 `<fullname>-novu-sync` runs after every install and upgrade and registers the
 lender notification workflows with Novu, giving it the bridge address
@@ -176,16 +203,10 @@ webhooks:
    `DOCUMENT_REJECTED`, `DOCUMENT_CANCELLED`, `RECIPIENT_EXPIRED`. Documenso must
    list that host in `NEXT_PRIVATE_WEBHOOK_SSRF_BYPASS_HOSTS`.
 
-## Open decisions (carried from k8-infra infrastructure/opendealbook/DECISIONS.md)
+## Open decisions
 
 1. Target cluster (no dedicated prod cluster; `home` vs new `composites/<prod>/`).
-2. Supabase: managed (Supabase Cloud) vs self-hosted in-cluster on CNPG.
-3. Container registry + image build/CI + Dockerfile (`apps/web`, `apps/workers`
-   have no Dockerfile; single vs split image; private -> imagePullSecret).
-4. Domain + TLS issuer (`opendealbook.com` covered by neither existing issuer).
-5. Which dependencies run in-cluster vs managed (Temporal, Nango, Documenso,
-   Gotenberg, Docling, Novu, observability — see DEPENDENCIES.md).
-6. Observability: in-cluster LGTM vs Grafana Cloud forwarder.
-7. Storage classes / PVC sizes if Postgres or object storage runs in-cluster.
-8. Single vs multi-tenant cluster (NetworkPolicy, ResourceQuota, blast radius).
-9. Workers entrypoint + web health route (`workers.command`; `web.probePath`).
+2. Domain + TLS issuer (`opendealbook.com` covered by neither existing issuer).
+3. Observability: in-cluster LGTM vs Grafana Cloud forwarder.
+4. Storage classes / PVC sizes for the in-cluster Postgres and object storage.
+5. Single vs multi-tenant cluster (NetworkPolicy, ResourceQuota, blast radius).

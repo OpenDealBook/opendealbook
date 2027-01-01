@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createClient } from '@supabase/supabase-js';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const collaborators = vi.hoisted(() => ({
   extractMarkdown: vi.fn(),
@@ -126,6 +128,11 @@ beforeEach(() => {
   collaborators.extractMarkdown.mockResolvedValue('# doc markdown');
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
 describe('buildDocumentExtractionChecks', () => {
   it('selects the W-2 and 941 documents, extracts via Docling then the LLM, and maps them to the payroll input', async () => {
     const { client, capture } = makeClient({
@@ -170,6 +177,48 @@ describe('buildDocumentExtractionChecks', () => {
     expect(collaborators.extractFigure).toHaveBeenCalledTimes(2);
 
     expect(inserted(capture, 'ai_call_log')).toEqual([]);
+  });
+
+  it('hands Docling a document link at the in-cluster Supabase URL', async () => {
+    vi.stubEnv('SUPABASE_PUBLIC_URL', 'https://app.example/supabase');
+    const docling =
+      await vi.importActual<typeof import('./docling')>('./docling');
+    collaborators.extractMarkdown.mockImplementation(docling.extractMarkdown);
+    const responses: Record<string, unknown> = {
+      'http://gateway.internal:8000/storage/v1/object/sign/data-room/p/w2': {
+        signedURL: '/object/sign/data-room/p/w2?token=t.1',
+      },
+      'http://docling.test/v1/convert/source/async': { task_id: 't1' },
+      'http://docling.test/v1/status/poll/t1': { task_status: 'success' },
+      'http://docling.test/v1/result/t1': {
+        document: { md_content: '# doc markdown' },
+      },
+    };
+    const fetch = vi.fn<typeof globalThis.fetch>(async (url) =>
+      Response.json(responses[String(url)]),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const { client } = makeClient({
+      documents: [{ id: 'd_w2', name: 'W-2 2024.pdf', storage_path: 'p/w2' }],
+    });
+    const { storage } = createClient('http://gateway.internal:8000', 'key');
+
+    const checks = await buildDocumentExtractionChecks({
+      client: { ...client, storage } as never,
+      dealId: 'deal1',
+      docling: { baseUrl: 'http://docling.test', apiKey: 'x' },
+    });
+    const payroll = checks.find((c) => c.check.key === 'payroll_tax_vs_w2')!;
+    await payroll.gather({ dealId: 'deal1', period: '2024' });
+
+    const [, request] = fetch.mock.calls.find(
+      ([url]) => url === 'http://docling.test/v1/convert/source/async',
+    )!;
+    expect(JSON.parse(request!.body as string).http_sources).toEqual([
+      {
+        url: 'http://gateway.internal:8000/storage/v1/object/sign/data-room/p/w2?token=t.1',
+      },
+    ]);
   });
 
   it("extracts with the team's chat AI for the deal", async () => {

@@ -1,20 +1,30 @@
+/// <reference types="node" />
+
 export function getSupabaseClientKeys() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const url = process.env.SUPABASE_URL;
+  const anonKey = process.env.SUPABASE_ANON_KEY;
 
   if (!url) {
-    throw new Error(
-      'Missing required environment variable: NEXT_PUBLIC_SUPABASE_URL',
-    );
+    throw new Error('Missing required environment variable: SUPABASE_URL');
   }
 
   if (!anonKey) {
-    throw new Error(
-      'Missing required environment variable: NEXT_PUBLIC_SUPABASE_ANON_KEY',
-    );
+    throw new Error('Missing required environment variable: SUPABASE_ANON_KEY');
   }
 
   return { url, anonKey };
+}
+
+export function getSupabasePublicUrl() {
+  const publicUrl = process.env.SUPABASE_PUBLIC_URL;
+
+  if (!publicUrl) {
+    throw new Error(
+      'Missing required environment variable: SUPABASE_PUBLIC_URL',
+    );
+  }
+
+  return publicUrl.replace(/\/+$/, '');
 }
 
 export function getSupabaseServiceRoleKey() {

@@ -48,7 +48,7 @@ env_local_value() {
   local key=$1
   grep -m1 "^$key=." "$ENV_LOCAL" | cut -d= -f2- || { echo "worktree-up: $WT_DIR/$ENV_LOCAL has no $key" >&2; return 1; }
 }
-anon_key=$(env_local_value NEXT_PUBLIC_SUPABASE_ANON_KEY)
+anon_key=$(env_local_value SUPABASE_ANON_KEY)
 service_role_key=$(env_local_value SUPABASE_SERVICE_ROLE_KEY)
 
 if [[ -f "$MAIN_ROOT/$DOCUMENSO_CERT" ]]; then
@@ -78,6 +78,6 @@ if [[ "$(psql_as_supabase_admin "select exists (select 1 from pg_db_role_setting
   [[ "$rest_ready" == true ]] || { echo "worktree-up: PostgREST not answering at $SUPABASE_URL/rest/v1/ after 120s" >&2; exit 1; }
 fi
 
-NEXT_PUBLIC_SUPABASE_ANON_KEY=$anon_key SUPABASE_SERVICE_ROLE_KEY=$service_role_key pnpm db:seed
+SUPABASE_ANON_KEY=$anon_key SUPABASE_SERVICE_ROLE_KEY=$service_role_key pnpm db:seed
 
 direnv allow "$WT_DIR"

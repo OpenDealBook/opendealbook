@@ -43,8 +43,8 @@ const ANON_KEY =
 const SERVICE_ROLE_KEY =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU';
 
-vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', SUPABASE_URL);
-vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', ANON_KEY);
+vi.stubEnv('SUPABASE_URL', SUPABASE_URL);
+vi.stubEnv('SUPABASE_ANON_KEY', ANON_KEY);
 vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', SERVICE_ROLE_KEY);
 
 const READ_ONLY = 'This team is read-only until billing is updated.';

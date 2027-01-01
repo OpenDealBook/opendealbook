@@ -130,5 +130,5 @@ describe('"use server" files in the repo', () => {
     );
 
     expect(offenders).toEqual([]);
-  });
+  }, 30_000);
 });

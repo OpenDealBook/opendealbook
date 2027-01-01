@@ -74,10 +74,12 @@ is configured (see [Configuration](configuration.md)).
 
 ## Build and deploy
 
-The app ships as a single multi-stage Docker image (web and worker targets) built in CI and
-pushed to a container registry. The public browser auth UI needs the public Supabase URL and
-anon key inlined at build time, so those are build arguments, not just runtime env. The
-platform is designed to self-host everything in-cluster (Supabase, Temporal, Novu, Docling,
-Nango, Documenso, observability) from a CUE-authored chart, with two instances from one chart:
-a public instance (marketing site off) and an internal instance (marketing site on). See
+The app ships as three Docker images (web, worker, and database migrations) built in CI and
+pushed to a container registry. The web server reads the Supabase URLs and anon key
+when it starts, so one web image serves every install. The
+platform is designed to self-host its services in-cluster (Supabase, Temporal, Novu, Docling,
+Documenso, observability). The CUE-authored chart in `charts/opendealbook` deploys only the web
+app, the workers, and their Jobs; the other services are deployed separately, and the app reaches
+them through configuration. The one chart serves two instances: a public instance (marketing site
+off) and an internal instance (marketing site on). Nango is an optional external service. See
 [Configuration](configuration.md).

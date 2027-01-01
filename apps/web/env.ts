@@ -15,13 +15,6 @@ export const env = createEnv({
   name: 'web',
   clientPrefix: 'NEXT_PUBLIC_',
   client: {
-    NEXT_PUBLIC_SUPABASE_URL: z
-      .url()
-      .describe('Base URL of the Supabase project used for auth and data'),
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: z
-      .string()
-      .min(1)
-      .describe('Supabase anon key exposed to the browser client'),
     NEXT_PUBLIC_SITE_URL: z
       .url()
       .default('https://opendealbook.com')
@@ -64,6 +57,16 @@ export const env = createEnv({
       .stringbool()
       .default(true)
       .describe('Toggles billing, trial limits and the Stripe integration'),
+    SUPABASE_URL: url().describe(
+      'Base URL of the Supabase gateway the server calls and /supabase forwards to',
+    ),
+    SUPABASE_PUBLIC_URL: url().describe(
+      'Base URL browsers reach Supabase at; signed file links start with it',
+    ),
+    SUPABASE_ANON_KEY: z
+      .string()
+      .min(1)
+      .describe('Supabase anon key, handed to the browser with each page'),
     SUPABASE_SERVICE_ROLE_KEY: secret(z.string().min(1)).describe(
       'Supabase service role key used for privileged server-side access',
     ),
@@ -207,8 +210,6 @@ export const env = createEnv({
     Object.entries({
       ...process.env,
       // Next.js only inlines `process.env.NEXT_PUBLIC_*` written out in full.
-      NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
       NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL,
       NEXT_PUBLIC_DEFAULT_LOCALE: process.env.NEXT_PUBLIC_DEFAULT_LOCALE,
       NEXT_PUBLIC_DEFAULT_TIMEZONE: process.env.NEXT_PUBLIC_DEFAULT_TIMEZONE,

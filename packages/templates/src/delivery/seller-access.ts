@@ -6,7 +6,7 @@ import {
   sellerRoomPath,
   sellerSignInPath,
 } from '@odb/seller-rooms/members/entry-rules.ts';
-import type { Database } from '@odb/supabase';
+import { type Database, browserStorageUrl } from '@odb/supabase';
 
 import { GENERATED_BUCKET, SIGNED_URL_SECONDS } from '../storage';
 import { sellerDocumentPath } from './send-to-seller';
@@ -59,7 +59,7 @@ export async function openSellerDocument(
     throw error;
   }
 
-  return { kind: 'open', pdfUrl: data.signedUrl };
+  return { kind: 'open', pdfUrl: browserStorageUrl(data.signedUrl) };
 }
 
 export async function confirmSellerSignIn(

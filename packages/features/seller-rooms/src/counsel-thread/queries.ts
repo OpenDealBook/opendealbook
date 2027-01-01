@@ -2,7 +2,7 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { withDownloadName } from '@odb/lender-rooms/activity/download-name.ts';
-import type { Database } from '@odb/supabase';
+import { type Database, browserStorageUrl } from '@odb/supabase';
 
 import type { SellerSide } from './audience';
 import { SELLER_COUNSEL_THREAD_BUCKET } from './files';
@@ -45,7 +45,7 @@ export async function sellerCounselThreadFileUrl(
     throw signed.error;
   }
 
-  return withDownloadName(signed.data.signedUrl, file.name);
+  return withDownloadName(browserStorageUrl(signed.data.signedUrl), file.name);
 }
 
 // Service role: neither side can read the other's records or the buyer team's

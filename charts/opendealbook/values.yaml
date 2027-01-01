@@ -6,8 +6,9 @@
 # render time and can be overridden per release / per XApp claim:
 #
 #   image.repository, image.tag, workerImage.repository, workerImage.tag,
+#   migrationsImage.repository, migrationsImage.tag,
 #   web.replicaCount, workers.replicaCount, marketing.enabled,
-#   billing.enabled  (plus
+#   billing.enabled, imagePullSecrets, imageCredentials  (plus
 #   nameOverride/fullnameOverride/serviceAccount.* consumed by the label +
 #   name helpers)
 #
@@ -34,14 +35,29 @@ nameOverride: ""
 fullnameOverride: ""
 
 image:
-  repository: ghcr.io/bearbinary/opendealbook
+  repository: ghcr.io/opendealbook/opendealbook
   tag: "0.1.0"
   pullPolicy: IfNotPresent
 
 # The Temporal worker's own dedicated image (see Dockerfile.worker).
 workerImage:
-  repository: ghcr.io/bearbinary/opendealbook-worker
+  repository: ghcr.io/opendealbook/opendealbook-worker
   tag: "0.1.0"
+
+# Applies the database migrations before every install and upgrade (see
+# Dockerfile.migrations).
+migrationsImage:
+  repository: ghcr.io/opendealbook/opendealbook-migrations
+  tag: "0.1.0"
+
+# Existing dockerconfigjson Secrets in the release namespace that every pod
+# pulls its image with.
+imagePullSecrets:
+  - name: opendealbook-ghcr-pull
+
+# Set registry, username and password to have the chart create one more pull
+# Secret, <fullname>-image-pull, that every pod also uses.
+imageCredentials: {}
 
 serviceAccount:
   create: true
@@ -57,7 +73,7 @@ serviceAccount:
 # hardcoded). tls.clusterIssuer is emitted as the cert-manager.io/cluster-issuer
 # annotation. Baked at generate time from cue/fixture.cue; edit there + regenerate.
 ingress:
-  enabled: true
+  enabled: false
   type: ingress
   host: app.opendealbook.com
   className: ""
@@ -71,8 +87,6 @@ ingress:
 # ESO-synced secret name (envFrom.secretRef on both workloads). Baked.
 secretName: opendealbook-secrets
 
-serviceAccountName: opendealbook
-
 # Baked non-secret endpoints (edit cue/fixture.cue to change).
 env:
   NODE_ENV: production
@@ -85,7 +99,6 @@ env:
   DOCLING_URL: http://docling-serve.docling.svc.cluster.local:5001
   NOVU_API_URL: http://novu-api.novu.svc.cluster.local:3000
   DOCUMENSO_URL: http://documenso.documenso.svc.cluster.local:3000
-  NANGO_SERVER_URL: http://nango-server.nango.svc.cluster.local:3003
 
 web:
   replicaCount: 2

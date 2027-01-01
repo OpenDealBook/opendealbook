@@ -280,7 +280,7 @@ export const beginFaqUpload = refusableAction(
       throw signed.error;
     }
 
-    return { uploadId, ...signed.data };
+    return { uploadId, path: signed.data.path, token: signed.data.token };
   },
   {
     auth: true,

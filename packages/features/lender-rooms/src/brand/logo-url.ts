@@ -1,5 +1,6 @@
 import { StorageApiError } from '@supabase/supabase-js';
 
+import { browserStorageUrl } from '@odb/supabase';
 import { getSupabaseServerAdminClient } from '@odb/supabase/admin';
 
 import { BRAND_BUCKET } from './lookup-brand';
@@ -19,5 +20,5 @@ export async function brandLogoUrl(logoPath: string): Promise<string | null> {
     throw error;
   }
 
-  return data.signedUrl;
+  return browserStorageUrl(data.signedUrl);
 }

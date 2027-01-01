@@ -2,17 +2,17 @@ name: integration
 
 # Runs the tests that need a live stack: the pgTAP database tests against a migrated
 # database, and every package's *.int.test.ts suite against the Supabase
-# services plus Temporal, Mailpit and Gotenberg. Each job starts only the compose
-# services it reaches and caches their images under its own key. Every key here is
-# a public local-dev demo value.
+# services plus Gotenberg. Each job starts only the compose services it reaches and
+# caches their images under its own key. Every key here is a public local-dev demo
+# value. release.yml calls it for every push to main and every v* tag, before
+# publishing.
 
 on:
+  workflow_call:
   pull_request:
-  push:
-    branches: [main]
 
 concurrency:
-  group: integration-${{ github.ref }}
+  group: integration-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -31,12 +31,13 @@ jobs:
     env:
       # The migrations reference tables the auth and storage services create.
       SERVICES: db auth storage
+      PG_PROVE: public.ecr.aws/supabase/pg_prove:3.36
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Outbound connections otherwise take source ports in 32768-60999 and can hold
-      # a stack host port such as 54324 when compose binds it.
+      # Outbound connections otherwise take source ports in 32768-60999 and can hold a
+      # stack host port such as 54322 when compose binds it.
       - name: Keep ephemeral ports clear of the stack's host ports
         run: sudo sysctl -w net.ipv4.ip_local_port_range="55000 65535"
 
@@ -56,7 +57,7 @@ jobs:
       - name: List compose images
         id: images
         run: |
-          docker compose --profile core config --images $SERVICES | sort -u > "$RUNNER_TEMP/images.txt"
+          { docker compose --profile core config --images $SERVICES; echo "$PG_PROVE"; } | sort -u > "$RUNNER_TEMP/images.txt"
           echo "hash=$(sha256sum "$RUNNER_TEMP/images.txt" | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Restore compose images
@@ -109,29 +110,35 @@ jobs:
       - name: Run pgTAP tests
         run: pnpm db:test
 
+      - name: Require the cached pg_prove to be the one the CLI ran
+        run: |
+          tags=$(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep /pg_prove: | sed 's#.*/pg_prove:##' | sort -u)
+          test "$tags" = "${PG_PROVE##*:}"
+
       - name: Save compose logs
-        if: failure()
+        if: failure() || cancelled()
         run: docker compose --profile core logs --no-color > "$RUNNER_TEMP/compose.log"
 
       - name: Upload compose logs
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
           name: pgtap-compose-logs
+          retention-days: 7
           path: ${{ runner.temp }}/compose.log
 
   int:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      SERVICES: db auth rest storage realtime kong mailpit temporal gotenberg
+      SERVICES: db auth rest storage realtime kong gotenberg
       ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Outbound connections otherwise take source ports in 32768-60999 and can hold
-      # a stack host port such as 54324 when compose binds it.
+      # Outbound connections otherwise take source ports in 32768-60999 and can hold a
+      # stack host port such as 54322 when compose binds it.
       - name: Keep ephemeral ports clear of the stack's host ports
         run: sudo sysctl -w net.ipv4.ip_local_port_range="55000 65535"
 
@@ -220,16 +227,26 @@ jobs:
           docker compose restart rest
           timeout 120 bash -c 'until curl -sf -o /dev/null -H "apikey: $ANON_KEY" http://127.0.0.1:54321/rest/v1/; do sleep 1; done'
 
+      - name: Require test:int where int tests exist
+        run: |
+          git ls-files '*.int.test.ts' | while IFS= read -r file; do
+            package=$(dirname "$file")
+            until [ -f "$package/package.json" ]; do package=$(dirname "$package"); done
+            [ "$package" != . ] || { echo "$file is not inside a package"; exit 1; }
+            jq -e '.scripts["test:int"]' "$package/package.json" > /dev/null || { echo "$package has int tests but no test:int script"; exit 1; }
+          done
+
       - name: Run integration tests
         run: pnpm test:int
 
       - name: Save compose logs
-        if: failure()
+        if: failure() || cancelled()
         run: docker compose --profile core logs --no-color > "$RUNNER_TEMP/compose.log"
 
       - name: Upload compose logs
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
           name: int-compose-logs
+          retention-days: 7
           path: ${{ runner.temp }}/compose.log

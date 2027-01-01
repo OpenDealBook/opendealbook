@@ -64,8 +64,9 @@ async function importRoute(
   digestIntervalMinutes?: string,
 ) {
   vi.resetModules();
-  vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://supabase.test');
-  vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'test-anon-key');
+  vi.stubEnv('SUPABASE_URL', 'https://supabase.test');
+  vi.stubEnv('SUPABASE_PUBLIC_URL', 'https://app.test/supabase');
+  vi.stubEnv('SUPABASE_ANON_KEY', 'test-anon-key');
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'test-service-role-key');
   vi.stubEnv('STRIPE_SECRET_KEY', 'test-stripe-secret-key');
   vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'test-stripe-webhook-secret');

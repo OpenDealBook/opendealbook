@@ -9,7 +9,7 @@ import '../../test-support/integration-harness';
 import { deleteUnfinishedUploads } from './activities';
 
 const admin = createClient<Database>(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!,
   { auth: { persistSession: false, autoRefreshToken: false } },
 );
@@ -368,7 +368,7 @@ describe('deleteUnfinishedUploads', () => {
 describe('deleteUnfinishedUploads in the seller and counsel thread', () => {
   const THREAD_BUCKET = 'seller-counsel-thread';
   const storageAdmin = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
     {
       auth: { persistSession: false, autoRefreshToken: false },
@@ -458,7 +458,7 @@ describe('deleteUnfinishedUploads in the seller and counsel thread', () => {
 describe('deleteUnfinishedUploads in the templates bucket', () => {
   const TEMPLATES_BUCKET = 'templates';
   const storageAdmin = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
     {
       auth: { persistSession: false, autoRefreshToken: false },
