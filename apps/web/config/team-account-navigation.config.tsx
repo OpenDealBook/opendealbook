@@ -28,6 +28,12 @@ export function getTeamAccountNavigationConfig(
       path: `${prefix}/lenders`,
       requires: 'deals.manage',
     },
+    {
+      group: 'work',
+      label: 'common.brokers',
+      path: `${prefix}/brokers`,
+      requires: 'deals.work',
+    },
     { group: 'work', label: 'common.outreach', path: `${prefix}/outreach` },
     { group: 'work', label: 'common.reports', path: `${prefix}/reports` },
     { group: 'work', label: 'common.workflows', path: `${prefix}/workflows` },

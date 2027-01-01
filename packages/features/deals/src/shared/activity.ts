@@ -41,6 +41,10 @@ const PHRASES: Record<
   'deal.listing_status_changed': () => 'changed the listing status',
   'deal.financials_adopted': () => 'adopted financials',
   'deal.earnings_basis_changed': () => 'changed the earnings basis',
+  'deal.brought_by_set': (p) =>
+    p.broker_contact_id === null
+      ? 'cleared who brought the deal'
+      : `set who brought the deal to ${p.brought_by_name}`,
   'deal.close_deadline_set': () => 'set the must-close-by date',
   'deal.loi_signed': () => 'LOI signed',
   'lender_room.went_quiet': (p) => `${p.lender_name} went quiet`,
@@ -78,6 +82,8 @@ const PHRASES: Record<
   'contract.signature_requested': () => 'sent a contract for signature',
   'contract.signature_status_changed': (p) =>
     `recorded a contract signature as ${p.status}`,
+  'contract.signature_envelope_missing': () =>
+    "found the signed contract's Documenso envelope no longer exists",
   'contract.extension_noted': () => 'noted an LOI extension',
   'contract.extension_rescheduled': () => "changed an LOI extension's end date",
   'offer.drafted': () => 'drafted an offer',

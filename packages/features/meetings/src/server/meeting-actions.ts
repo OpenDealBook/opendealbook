@@ -86,6 +86,7 @@ export const scheduleMeeting = enhanceAction(
         type: data.type,
         scheduled_at: data.scheduled_at ?? null,
         status: data.status ?? null,
+        notes: data.notes ?? null,
       },
     });
 

@@ -20,7 +20,11 @@ export const scheduleMeetingSchema = z.object({
   type: meetingTypeSchema,
   scheduled_at: z.string().optional(),
   status: meetingStatusSchema.optional(),
-  notes: z.string().optional(),
+  notes: z
+    .string()
+    .trim()
+    .transform((notes) => notes || undefined)
+    .optional(),
 });
 
 export type ScheduleMeetingPayload = z.infer<typeof scheduleMeetingSchema>;

@@ -1,0 +1,1 @@
+alter table public.contact_relationship alter constraint contact_relationship_owner_user_id_fkey deferrable initially deferred;

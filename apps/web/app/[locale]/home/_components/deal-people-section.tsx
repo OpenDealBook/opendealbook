@@ -2,6 +2,9 @@
 
 import { useState } from 'react';
 
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+
 import {
   addDealContact,
   attachDealContact,
@@ -61,6 +64,7 @@ export function DealPeopleSection({
   dealId: string;
   roster: DealRoster;
 }) {
+  const { account } = useParams<{ account: string }>();
   const { refusal, pending: isSaving, run } = useRefusableAction();
   const [editing, setEditing] = useState<string | null>(null);
 
@@ -101,7 +105,16 @@ export function DealPeopleSection({
                 }
                 className={'flex flex-col gap-1 py-3'}
               >
-                <span className={'font-medium'}>{person.name}</span>
+                {person.user_id === null ? (
+                  <Link
+                    href={`/home/${account}/contacts/${person.entries[0]!.contact_id}`}
+                    className={'self-start font-medium hover:underline'}
+                  >
+                    {person.name}
+                  </Link>
+                ) : (
+                  <span className={'font-medium'}>{person.name}</span>
+                )}
                 <span className={'text-muted-foreground text-sm'}>
                   {person.email ?? 'no email'}
                 </span>
