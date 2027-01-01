@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { ZodType } from 'zod';
 
 import {
   type IntegrationAccount,
@@ -13,9 +14,12 @@ const holder = vi.hoisted(() => ({
 
 vi.mock('@odb/next/actions', () => ({
   enhanceAction:
-    (fn: (data: unknown, user: { id: string }) => unknown) =>
+    (
+      fn: (data: unknown, user: { id: string }) => unknown,
+      { schema }: { schema: ZodType },
+    ) =>
     (data: unknown, user?: { id: string }) =>
-      fn(data, user ?? { id: holder.userId }),
+      fn(schema.parse(data), user ?? { id: holder.userId }),
 }));
 
 vi.mock('@odb/supabase/server', () => ({
