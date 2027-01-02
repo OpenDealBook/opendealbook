@@ -29,6 +29,7 @@ import {
 } from '@odb/ui/select';
 import { Textarea } from '@odb/ui/textarea';
 
+import { BroughtByPicker, type ContactOption } from './deal-brought-by';
 import { useRefusableAction } from './use-refusable-action';
 
 const OTHER_INDUSTRY = 'other';
@@ -85,6 +86,7 @@ export function NewDealForm({
   const [ownerRole, setOwnerRole] = useState('');
   const [reasonForSale, setReasonForSale] = useState('');
   const [yearEstablished, setYearEstablished] = useState('');
+  const [broughtBy, setBroughtBy] = useState<ContactOption | null>(null);
   const [intakeText, setIntakeText] = useState('');
   const [intakePdf, setIntakePdf] = useState<File | null>(null);
   const [draft, setDraft] = useState<DealIntakeDraft | null>(null);
@@ -136,6 +138,7 @@ export function NewDealForm({
           owner_role: toText(ownerRole),
           reason_for_sale: toText(reasonForSale),
           year_established: toNumber(yearEstablished),
+          broker_contact_id: broughtBy?.id,
         }),
       openDeal,
     );
@@ -319,6 +322,16 @@ export function NewDealForm({
             ))}
           </SelectContent>
         </Select>
+      </div>
+
+      <div className={'flex flex-col gap-2'}>
+        <Label>Brought by (optional)</Label>
+        <BroughtByPicker
+          accountId={accountId}
+          broughtBy={broughtBy}
+          disabled={pending}
+          onChange={setBroughtBy}
+        />
       </div>
 
       <div className={'flex flex-col gap-2'}>

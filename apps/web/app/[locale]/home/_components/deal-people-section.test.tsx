@@ -25,6 +25,7 @@ vi.mock('@odb/deal-people/actions.ts', () => ({
   unstarMainContact: server.unstar,
 }));
 vi.mock('next/navigation', () => ({
+  useParams: () => ({ account: 'acme', id: 'deal-1' }),
   useRouter: () => ({ refresh: server.refresh }),
 }));
 
@@ -210,6 +211,17 @@ describe('DealPeopleSection', () => {
     expect(row('Bea Broker').textContent).toContain('Seller');
     expect(row('Bea Broker').textContent).toContain('Main Street Brokers');
     expect(row('Bea Broker').textContent).toContain('555-0101');
+  });
+
+  it("opens an outside contact's profile from their name", () => {
+    render(false);
+
+    const links = [...container.querySelectorAll('a')].map((link) => [
+      link.textContent,
+      link.getAttribute('href'),
+    ]);
+
+    expect(links).toEqual([['Bea Broker', '/home/acme/contacts/c-1']]);
   });
 
   it('names each team member by their role on the team', () => {

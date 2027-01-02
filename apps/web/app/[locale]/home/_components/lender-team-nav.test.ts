@@ -22,6 +22,7 @@ describe('the team workspace nav', () => {
       'common.deals',
       'aiHome.nav',
       'common.lenders',
+      'common.brokers',
       'common.outreach',
       'common.reports',
       'common.workflows',

@@ -38,6 +38,7 @@ export const dealSchema = z
     reason_for_sale: z.string().optional(),
     year_established: z.number().int().optional(),
     discovered_at: z.string().optional(),
+    broker_contact_id: z.uuid().optional(),
   })
   .refine(...hasIndustry);
 
@@ -128,6 +129,29 @@ export const setEarningsBasisSchema = z.object({
 });
 
 export type SetEarningsBasisPayload = z.infer<typeof setEarningsBasisSchema>;
+
+export const setDealBroughtBySchema = z.object({
+  deal_id: z.uuid(),
+  contact_id: z.uuid().nullable(),
+});
+
+const blankAsNull = z
+  .string()
+  .trim()
+  .transform((value) => value || null);
+
+export const addContactSchema = z.object({
+  account_id: z.uuid(),
+  name: z.string().trim().min(1, 'Give the contact a name.'),
+  company: blankAsNull,
+  email: blankAsNull,
+  phone: blankAsNull,
+});
+
+export const searchContactsSchema = z.object({
+  account_id: z.uuid(),
+  query: z.string().trim(),
+});
 
 export const adoptedYearSchema = z.object({
   year: z.number(),

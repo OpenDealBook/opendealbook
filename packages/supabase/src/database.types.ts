@@ -2411,6 +2411,62 @@ export type Database = {
           },
         ]
       }
+      contact_relationship: {
+        Row: {
+          account_id: string
+          contact_id: string
+          follow_up_on: string | null
+          is_broker: boolean
+          keep_in_touch: boolean | null
+          owner_user_id: string
+        }
+        Insert: {
+          account_id: string
+          contact_id: string
+          follow_up_on?: string | null
+          is_broker?: boolean
+          keep_in_touch?: boolean | null
+          owner_user_id: string
+        }
+        Update: {
+          account_id?: string
+          contact_id?: string
+          follow_up_on?: string | null
+          is_broker?: boolean
+          keep_in_touch?: boolean | null
+          owner_user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "contact_relationship_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contact_relationship_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "user_account_workspace"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contact_relationship_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "user_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contact_relationship_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: true
+            referencedRelation: "contact"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       contract: {
         Row: {
           account_id: string
@@ -15773,6 +15829,16 @@ export type Database = {
       team_billing_standing: {
         Args: { target_account_id: string }
         Returns: Database["public"]["Enums"]["billing_standing"]
+      }
+      team_brokers: {
+        Args: { account_id: string }
+        Returns: {
+          company: string
+          email: string
+          id: string
+          name: string
+          phone: string
+        }[]
       }
       team_home_new_since: { Args: { p_account_id: string }; Returns: string }
       team_lender_contacts: {

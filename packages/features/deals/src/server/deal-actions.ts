@@ -28,11 +28,14 @@ import { updateChecklistItemStatusSchema } from '../schema/checklist-item.schema
 import { dealBoxSchema } from '../schema/deal-box.schema';
 import { dealParticipantSchema } from '../schema/deal-participant.schema';
 import {
+  addContactSchema,
   type AdoptDealFinancialsPayload,
   adoptDealFinancialsSchema,
   type DealPayload,
   dealIdSchema,
   dealSchema,
+  searchContactsSchema,
+  setDealBroughtBySchema,
   setDealListingStatusSchema,
   setDealResolutionSchema,
   setEarningsBasisSchema,
@@ -111,6 +114,7 @@ export async function createDealCore(
         year_established: data.year_established,
         discovered_at: data.discovered_at,
         source_url: data.source_url,
+        broker_contact_id: data.broker_contact_id,
       }),
     },
   });
@@ -594,6 +598,92 @@ export const setEarningsBasis = refusableAction(
   {
     what: 'change the earnings basis',
     needs: 'deals.manage',
+    dealId: (data) => data.deal_id,
+  },
+);
+
+const CONTACT_MATCHES = 20;
+
+export const searchContacts = enhanceAction(
+  async ({ account_id, query }, user) => {
+    const client = getSupabaseServerClient();
+    const pattern = JSON.stringify(`%${query.replace(/[\\%_]/g, '\\$&')}%`);
+    const [{ data: contacts }, { data: canAdd }] = await Promise.all([
+      client
+        .from('contact')
+        .select('id, name, email, company')
+        .eq('account_id', account_id)
+        .or(
+          ['name', 'email', 'company']
+            .map((column) => `${column}.ilike.${pattern}`)
+            .join(),
+        )
+        .order('name')
+        .limit(CONTACT_MATCHES)
+        .throwOnError(),
+      client
+        .rpc('has_permission', {
+          user_id: user.id,
+          account_id,
+          permission_name: 'deals.manage',
+        })
+        .throwOnError(),
+    ]);
+
+    return { contacts, canAdd };
+  },
+  { auth: true, schema: searchContactsSchema },
+);
+
+export const addContact = refusableAction(
+  async (contact) => {
+    const { data } = await getSupabaseServerClient()
+      .from('contact')
+      .insert(contact)
+      .select('id, name, email, company')
+      .single()
+      .throwOnError();
+
+    return data;
+  },
+  addContactSchema,
+  { what: 'add contacts', needs: 'deals.manage' },
+);
+
+async function contactLabel(
+  client: ReturnType<typeof getSupabaseServerClient>,
+  contactId: string,
+): Promise<string | null> {
+  const { data: contact } = await client
+    .from('contact')
+    .select('name, email')
+    .eq('id', contactId)
+    .single()
+    .throwOnError();
+
+  return contact.name ?? contact.email;
+}
+
+export const setDealBroughtBy = refusableAction(
+  async (data) => {
+    const client = getSupabaseServerClient();
+
+    await appendDealEvent(client, {
+      dealId: data.deal_id,
+      aggregateType: 'deal',
+      aggregateId: data.deal_id,
+      eventType: 'deal.brought_by_set',
+      payload: {
+        broker_contact_id: data.contact_id,
+        brought_by_name:
+          data.contact_id && (await contactLabel(client, data.contact_id)),
+      },
+    });
+  },
+  setDealBroughtBySchema,
+  {
+    what: 'set who brought a deal',
+    needs: 'deals.work',
     dealId: (data) => data.deal_id,
   },
 );

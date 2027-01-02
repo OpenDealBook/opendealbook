@@ -27,6 +27,7 @@ import { ChecklistSection } from './checklist-section';
 import { CompsSection } from './comps-section';
 import { CounselThreadSection } from './counsel-thread-section';
 import { DealActivitySection } from './deal-activity-section';
+import { DealBroughtBy } from './deal-brought-by';
 import { DealCounselSection } from './deal-counsel-section';
 import { DealPeopleSection } from './deal-people-section';
 import { DealSummaryStrip, nextDeadline } from './deal-summary-strip';
@@ -305,10 +306,28 @@ export async function DealDiligence({ accountId, dealId }: DealTabProps) {
 }
 
 export async function DealParties({ accountId, dealId }: DealTabProps) {
-  const roster = await loadDealPeople({ dealId, accountId });
+  const client = getSupabaseServerClient();
+  const [roster, { data: deal }, { data: canWork }] = await Promise.all([
+    loadDealPeople({ dealId, accountId }),
+    client
+      .from('deal')
+      .select('brought_by:contact!broker_contact_id(name, email)')
+      .eq('id', dealId)
+      .single()
+      .throwOnError(),
+    client
+      .rpc('has_deal_permission', { deal_id: dealId, permission: 'deals.work' })
+      .throwOnError(),
+  ]);
 
   return (
     <>
+      <DealBroughtBy
+        accountId={accountId}
+        dealId={dealId}
+        broughtBy={deal.brought_by}
+        canEdit={canWork}
+      />
       <DealPeopleSection dealId={dealId} roster={roster} />
       <SellerRoomSection dealId={dealId} />
       <DealCounselSection dealId={dealId} />

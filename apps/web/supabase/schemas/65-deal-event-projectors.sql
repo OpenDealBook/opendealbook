@@ -14,6 +14,12 @@ create or replace function public.project_deal(ev public.deal_event)
   returns void
   language plpgsql security definer set search_path = '' as $$
 begin
+  if current_setting('odb.replay', true) = 'on' and not exists (
+    select 1 from public.contact c where c.id = (ev.payload ->> 'broker_contact_id')::uuid
+  ) then
+    ev.payload := jsonb_set(ev.payload, '{broker_contact_id}', 'null', false);
+  end if;
+
   if ev.event_type = 'deal.created' then
     insert into public.deal (id, account_id, firm_id, owner_user_id, description, asking_price, revenue_ttm, sde_ttm, ebitda_ttm, notes, source, stage, broker_contact_id, deal_box_version, capture_method, source_url, discovered_at, created_by_kind, created_by_ref, created_by_via, created_by, updated_by)
     values (
@@ -148,6 +154,11 @@ begin
       earnings_basis = ev.payload ->> 'earnings_basis',
       updated_by = ev.actor_ref
     where id = ev.aggregate_id;
+  elsif ev.event_type = 'deal.brought_by_set' then
+    update public.deal set
+      broker_contact_id = (ev.payload ->> 'broker_contact_id')::uuid,
+      updated_by = ev.actor_ref
+    where id = ev.deal_id;
   elsif ev.event_type = 'deal.contract_review_gate_changed' then
   else
     raise exception 'unknown deal event %', ev.event_type;
@@ -483,7 +494,8 @@ begin
   -- Logged so counsel and the team can be told; the rows they name are
   -- written by the upload, the share and the comment themselves.
   elsif ev.event_type in ('contract.version_added', 'contract.version_shown_to_seller_side', 'contract.comment_posted',
-    'contract.review_requested', 'contract.review_decided', 'contract.signing_overridden') then
+    'contract.review_requested', 'contract.review_decided', 'contract.signing_overridden',
+    'contract.signature_envelope_missing') then
   elsif ev.event_type = 'contract.signature_requested' then
     update public.contract_version cv set
       signing_document_id = ev.payload ->> 'signing_document_id',
@@ -647,14 +659,14 @@ end;
 $$;
 
 -- The permission an event must satisfy. Drafting, uploading, comments,
--- meetings and milestone dates are deal work; adopting, sending, signing,
+-- meetings, milestone dates and who brought the deal are deal work; adopting, sending, signing,
 -- deleting and moving the deal along stay with the deal's managers.
 create or replace function public.deal_event_permission(p_aggregate_type text, p_event_type text)
   returns text
   language sql immutable set search_path = '' as $$
   select case
     when p_event_type in ('offer.drafted', 'offer.version_added', 'contract.created', 'contract.version_added',
-      'contract.version_set', 'contract.comment_posted', 'dr_document.added') then 'deals.work'
+      'contract.version_set', 'contract.comment_posted', 'dr_document.added', 'deal.brought_by_set') then 'deals.work'
     when p_aggregate_type in ('meeting', 'meeting_action_item', 'deal_milestone') then 'deals.work'
     when p_aggregate_type = 'checklist_item' then 'checklists.manage'
     when p_aggregate_type = 'deal_participant' then 'participants.manage'
