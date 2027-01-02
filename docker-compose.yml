@@ -4,8 +4,11 @@
 # tooling written against `supabase start` keep working.
 #
 # Production runs on Helm/Talos K8s (k8-infra repo); these compose services are the local
-# equivalents only. None are wired into the app yet; this is infrastructure ahead of app
-# wiring.
+# equivalents only. The web app and workers run on the host and use these services.
+#
+# Published ports listen on 127.0.0.1 only, because the services use default passwords.
+# Set ODB_BIND_ADDRESS=0.0.0.0 to reach them from another machine. The exception is Mailpit
+# SMTP, which containers reach through host.docker.internal.
 #
 # --- Bringing it up ------------------------------------------------------------------
 #   Core self-hosted stack:   docker compose --profile core up -d
@@ -90,7 +93,7 @@ services:
       - supabase_db_data:/var/lib/postgresql/data
       - ./infra/supabase/schema.sql:/etc/postgresql.schema.sql:ro
     ports:
-      - "${SUPABASE_DB_PORT:-54322}:5432"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${SUPABASE_DB_PORT:-54322}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1 -p 5432"]
       interval: 10s
@@ -107,19 +110,19 @@ services:
       db:
         condition: service_healthy
     environment:
-      API_EXTERNAL_URL: http://127.0.0.1:${SUPABASE_API_PORT:-54321}/auth/v1
+      API_EXTERNAL_URL: ${SUPABASE_PUBLIC_URL:-http://127.0.0.1:${SUPABASE_API_PORT:-54321}}/auth/v1
       GOTRUE_API_HOST: 0.0.0.0
       GOTRUE_API_PORT: 9999
       GOTRUE_DB_DRIVER: postgres
       GOTRUE_DB_DATABASE_URL: postgresql://supabase_auth_admin:postgres@db:5432/postgres
       GOTRUE_DB_MIGRATIONS_PATH: /usr/local/etc/auth/migrations
-      GOTRUE_SITE_URL: http://localhost:${APP_PORT:-3000}
-      GOTRUE_URI_ALLOW_LIST: http://localhost:${APP_PORT:-3000},http://localhost:${APP_PORT:-3000}/auth/callback,http://localhost:${APP_PORT:-3000}/update-password
+      GOTRUE_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:${APP_PORT:-3000}}
+      GOTRUE_URI_ALLOW_LIST: ${NEXT_PUBLIC_SITE_URL:-http://localhost:${APP_PORT:-3000}},${NEXT_PUBLIC_SITE_URL:-http://localhost:${APP_PORT:-3000}}/auth/callback,${NEXT_PUBLIC_SITE_URL:-http://localhost:${APP_PORT:-3000}}/update-password
       GOTRUE_DISABLE_SIGNUP: "false"
       GOTRUE_JWT_SECRET: *jwt-secret
       GOTRUE_JWT_EXP: 3600
       GOTRUE_JWT_AUD: authenticated
-      GOTRUE_JWT_ISSUER: http://127.0.0.1:${SUPABASE_API_PORT:-54321}/auth/v1
+      GOTRUE_JWT_ISSUER: ${SUPABASE_PUBLIC_URL:-http://127.0.0.1:${SUPABASE_API_PORT:-54321}}/auth/v1
       GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
       GOTRUE_JWT_ADMIN_ROLES: service_role
       GOTRUE_JWT_VALID_METHODS: HS256,RS256,ES256
@@ -130,7 +133,7 @@ services:
       GOTRUE_EXTERNAL_APPLE_ENABLED: "false"
       GOTRUE_EXTERNAL_APPLE_EMAIL_OPTIONAL: "false"
       GOTRUE_EXTERNAL_APPLE_SKIP_NONCE_CHECK: "false"
-      GOTRUE_EXTERNAL_APPLE_REDIRECT_URI: http://127.0.0.1:${SUPABASE_API_PORT:-54321}/auth/v1/callback
+      GOTRUE_EXTERNAL_APPLE_REDIRECT_URI: ${SUPABASE_PUBLIC_URL:-http://127.0.0.1:${SUPABASE_API_PORT:-54321}}/auth/v1/callback
       GOTRUE_EXTERNAL_WEB3_SOLANA_ENABLED: "false"
       GOTRUE_EXTERNAL_WEB3_ETHEREUM_ENABLED: "false"
       GOTRUE_MAILER_AUTOCONFIRM: "false"
@@ -138,10 +141,10 @@ services:
       GOTRUE_MAILER_OTP_LENGTH: 6
       GOTRUE_MAILER_OTP_EXP: 3600
       GOTRUE_MAILER_TEMPLATE_RELOADING_ENABLED: "true"
-      GOTRUE_MAILER_URLPATHS_INVITE: http://127.0.0.1:${SUPABASE_API_PORT:-54321}/auth/v1/verify
-      GOTRUE_MAILER_URLPATHS_CONFIRMATION: http://127.0.0.1:${SUPABASE_API_PORT:-54321}/auth/v1/verify
-      GOTRUE_MAILER_URLPATHS_RECOVERY: http://127.0.0.1:${SUPABASE_API_PORT:-54321}/auth/v1/verify
-      GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE: http://127.0.0.1:${SUPABASE_API_PORT:-54321}/auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_INVITE: ${SUPABASE_PUBLIC_URL:-http://127.0.0.1:${SUPABASE_API_PORT:-54321}}/auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_CONFIRMATION: ${SUPABASE_PUBLIC_URL:-http://127.0.0.1:${SUPABASE_API_PORT:-54321}}/auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_RECOVERY: ${SUPABASE_PUBLIC_URL:-http://127.0.0.1:${SUPABASE_API_PORT:-54321}}/auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE: ${SUPABASE_PUBLIC_URL:-http://127.0.0.1:${SUPABASE_API_PORT:-54321}}/auth/v1/verify
       GOTRUE_SMTP_HOST: mailpit
       GOTRUE_SMTP_PORT: 1025
       GOTRUE_SMTP_ADMIN_EMAIL: admin@email.com
@@ -291,7 +294,7 @@ services:
     volumes:
       - ./infra/supabase/kong.yml:/home/kong/kong.yml:ro
     ports:
-      - "${SUPABASE_API_PORT:-54321}:8000"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${SUPABASE_API_PORT:-54321}:8000"
 
   studio:
     image: public.ecr.aws/supabase/studio:2026.08.10-sha-5b68af1
@@ -302,7 +305,7 @@ services:
       HOSTNAME: 0.0.0.0
       STUDIO_PG_META_URL: http://pg-meta:8080
       SUPABASE_URL: http://kong:8000
-      SUPABASE_PUBLIC_URL: http://127.0.0.1:${SUPABASE_API_PORT:-54321}
+      SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL:-http://127.0.0.1:${SUPABASE_API_PORT:-54321}}
       SUPABASE_ANON_KEY: *anon-key
       SUPABASE_SERVICE_KEY: *service-key
       SUPABASE_PUBLISHABLE_KEY: sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH
@@ -318,7 +321,7 @@ services:
       NEXT_ANALYTICS_BACKEND_PROVIDER: postgres
       NEXT_PUBLIC_ENABLE_LOGS: "false"
     ports:
-      - "${SUPABASE_STUDIO_PORT:-54323}:3000"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${SUPABASE_STUDIO_PORT:-54323}:3000"
     healthcheck:
       test: ["CMD-SHELL", "node --eval=\"fetch('http://127.0.0.1:3000/api/platform/profile').then((r) => {if (!r.ok) throw new Error(r.status)})\""]
       interval: 10s
@@ -356,7 +359,8 @@ services:
     environment:
       MP_SMTP_DISABLE_RDNS: "true"
     ports:
-      - "${MAILPIT_UI_PORT:-54324}:8025"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${MAILPIT_UI_PORT:-54324}:8025"
+      # Not loopback: the e2e Novu containers send mail here through host.docker.internal.
       - "${MAILPIT_SMTP_PORT:-54325}:1025"
     healthcheck:
       test: ["CMD-SHELL", "/mailpit readyz"]
@@ -391,7 +395,7 @@ services:
       POSTGRES_PWD: ${TEMPORAL_DB_PASSWORD:-temporal}
       POSTGRES_SEEDS: temporal-postgres
     ports:
-      - "${TEMPORAL_PORT:-7233}:7233"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${TEMPORAL_PORT:-7233}:7233"
     healthcheck:
       test: ["CMD", "tctl", "--address", "temporal:7233", "cluster", "health"]
       interval: 15s
@@ -411,7 +415,7 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_CORS_ORIGINS: ${TEMPORAL_UI_CORS_ORIGINS:-http://localhost:${APP_PORT:-3000}}
     ports:
-      - "${TEMPORAL_UI_PORT:-8233}:8080"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${TEMPORAL_UI_PORT:-8233}:8080"
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://localhost:8080 || exit 1"]
       interval: 15s
@@ -469,7 +473,7 @@ services:
       TELEMETRY: "false"
       FLAG_SERVE_CONNECT_UI: "true"
     ports:
-      - "${NANGO_PORT:-3003}:3003"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${NANGO_PORT:-3003}:3003"
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3003/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 15s
@@ -484,7 +488,7 @@ services:
     restart: unless-stopped
     networks: [opendealbook]
     ports:
-      - "${GOTENBERG_PORT:-3009}:3000"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${GOTENBERG_PORT:-3009}:3000"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
       interval: 15s
@@ -538,7 +542,7 @@ services:
       NEXT_PRIVATE_SMTP_FROM_NAME: ${DOCUMENSO_SMTP_FROM_NAME:-OpenDealbook Local}
       NEXT_PRIVATE_SMTP_FROM_ADDRESS: ${DOCUMENSO_SMTP_FROM_ADDRESS:-noreply@opendealbook.local}
     ports:
-      - "${DOCUMENSO_PORT:-3005}:3000"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${DOCUMENSO_PORT:-3005}:3000"
     # cert.p12 must exist before `up`; see infra/documenso/README.md to generate it.
     volumes:
       - ./infra/documenso:/opt/documenso
@@ -569,7 +573,7 @@ services:
       - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
     ports:
-      - "${PROMETHEUS_PORT:-19090}:9090"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${PROMETHEUS_PORT:-19090}:9090"
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://localhost:9090/-/healthy || exit 1"]
       interval: 15s
@@ -591,7 +595,7 @@ services:
       - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana_data:/var/lib/grafana
     ports:
-      - "${GRAFANA_PORT:-3001}:3000"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${GRAFANA_PORT:-3001}:3000"
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://localhost:3000/api/health || exit 1"]
       interval: 15s
@@ -608,7 +612,7 @@ services:
       - ./infra/loki/loki-config.yaml:/etc/loki/local-config.yaml:ro
       - loki_data:/loki
     ports:
-      - "${LOKI_PORT:-13100}:3100"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${LOKI_PORT:-13100}:3100"
     # No healthcheck: the image holds only the loki binary, with no shell or HTTP client.
 
   otel-collector:
@@ -621,9 +625,9 @@ services:
     volumes:
       - ./infra/otel/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
     ports:
-      - "${OTEL_COLLECTOR_GRPC_PORT:-14317}:4317"
-      - "${OTEL_COLLECTOR_HTTP_PORT:-14318}:4318"
-      - "${OTEL_COLLECTOR_HEALTH_PORT:-13133}:13133"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${OTEL_COLLECTOR_GRPC_PORT:-14317}:4317"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${OTEL_COLLECTOR_HTTP_PORT:-14318}:4318"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${OTEL_COLLECTOR_HEALTH_PORT:-13133}:13133"
     # Distroless image (no shell): probe by validating config with the collector binary.
     healthcheck:
       test: ["CMD", "/otelcol-contrib", "validate", "--config=/etc/otelcol-contrib/config.yaml"]
@@ -643,7 +647,7 @@ services:
     # 3200 is Tempo's HTTP/query API for Grafana. The OTLP receivers (4317/4318) stay
     # internal; the collector forwards traces to tempo:4317 over the compose network.
     ports:
-      - "${TEMPO_PORT:-3200}:3200"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${TEMPO_PORT:-3200}:3200"
     # No healthcheck: the image holds only the tempo binary, with no shell or HTTP client.
 
   pyroscope:
@@ -655,7 +659,7 @@ services:
     volumes:
       - pyroscope_data:/data
     ports:
-      - "${PYROSCOPE_PORT:-4040}:4040"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${PYROSCOPE_PORT:-4040}:4040"
     healthcheck:
       test: ["CMD", "/usr/bin/profilecli", "query", "series", "--url", "http://127.0.0.1:4040"]
       interval: 15s
@@ -669,7 +673,7 @@ services:
     restart: unless-stopped
     networks: [opendealbook]
     ports:
-      - "${BLACKBOX_EXPORTER_PORT:-9115}:9115"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${BLACKBOX_EXPORTER_PORT:-9115}:9115"
     # Probes reach the host-side web app via host.docker.internal.
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -691,7 +695,7 @@ services:
     volumes:
       - docling_cache:/models
     ports:
-      - "${DOCLING_PORT:-5001}:5001"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${DOCLING_PORT:-5001}:5001"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5001/health')"]
       interval: 20s
@@ -772,7 +776,7 @@ services:
       # the lender workflows sync from, and run against, http://host.docker.internal:<port>/api/novu.
       NOVU_SAFE_OUTBOUND_ALLOW: ${NOVU_SAFE_OUTBOUND_ALLOW:-host.docker.internal}
     ports:
-      - "${NOVU_API_PORT:-3006}:3000"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${NOVU_API_PORT:-3006}:3000"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
@@ -836,7 +840,7 @@ services:
       REDIS_PORT: "6379"
       JWT_SECRET: ${NOVU_JWT_SECRET:-local-dev-novu-jwt-secret}
     ports:
-      - "${NOVU_WS_PORT:-3007}:3002"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${NOVU_WS_PORT:-3007}:3002"
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://localhost:3002/v1/health-check || exit 1"]
       interval: 15s
@@ -858,7 +862,7 @@ services:
       VITE_API_HOSTNAME: ${NOVU_API_ROOT_URL:-http://localhost:3006}
       VITE_WEBSOCKET_HOSTNAME: ${NOVU_WS_URL:-http://localhost:3007}
     ports:
-      - "${NOVU_DASHBOARD_PORT:-3008}:4000"
+      - "${ODB_BIND_ADDRESS:-127.0.0.1}:${NOVU_DASHBOARD_PORT:-3008}:4000"
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:4000 || exit 1"]
       interval: 15s
