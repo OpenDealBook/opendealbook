@@ -27,15 +27,37 @@ vi.mock(
   async () =>
     (await import('../../../../../../_components/lender-test-kit')).navigation,
 );
-vi.mock('@odb/deals/server', async () =>
-  (await import('../../../../../../_components/lender-test-kit')).fakeActions(
-    'saveWorkingCapitalCalc',
-    'saveSdeCalc',
-  ),
-);
+const saving = vi.hoisted(() => ({ held: Promise.resolve() }));
+
+vi.mock('@odb/deals/server', async () => {
+  const actions = (
+    await import('../../../../../../_components/lender-test-kit')
+  ).fakeActions('saveWorkingCapitalCalc', 'saveSdeCalc');
+  return Object.fromEntries(
+    Object.entries(actions).map(([name, action]) => [
+      name,
+      async (input: unknown) => {
+        await saving.held;
+        return action(input);
+      },
+    ]),
+  );
+});
+
+function holdSaves() {
+  let finish!: () => void;
+  saving.held = new Promise((resolve) => {
+    finish = resolve;
+  });
+  return async () => {
+    await act(async () => finish());
+    await settle();
+  };
+}
 
 beforeEach(() => {
   fakeServer.reset();
+  saving.held = Promise.resolve();
   window.history.replaceState(null, '', `${CALCS}/wc-1`);
 });
 afterEach(async () => {
@@ -439,6 +461,71 @@ describe('leaving with unsaved edits', () => {
       ['https://example.com/lender-portal?loan=7', '_self'],
     ]);
     expect(fakeServer.pathname).toBe(`${CALCS}/wc-1`);
+  });
+});
+
+describe('leaving while a save is in flight', () => {
+  beforeEach(() => {
+    fakeServer.pathname = `${CALCS}/wc-1`;
+  });
+
+  it('waits for the save, then goes where the link points', async () => {
+    showEditor();
+    await type('Current assets', '500,000');
+    const finishSave = holdSaves();
+    await press('Save');
+
+    expect(followLink('Back to Financials').defaultPrevented).toBe(true);
+    expect(dialogText()).toContain('Saving before you leave...');
+
+    await finishSave();
+
+    expect(fakeServer.pathname).toBe(FINANCIALS);
+  });
+
+  it('goes to the latest destination asked for', async () => {
+    showEditor();
+    await type('Current assets', '500,000');
+    const finishSave = holdSaves();
+    await press('Save');
+    followLink('Back to Financials');
+    followLink('Q4 working capital');
+
+    await finishSave();
+
+    expect(fakeServer.pathname).toBe(`${CALCS}/compare?a=wc-1&b=wc-2`);
+  });
+
+  it('stays when Stay here is pressed while waiting', async () => {
+    showEditor();
+    await type('Current assets', '500,000');
+    const finishSave = holdSaves();
+    await press('Save');
+    followLink('Back to Financials');
+
+    await press('Stay here');
+    await finishSave();
+
+    expect(dialogText()).toBeNull();
+    expect(fakeServer.pathname).toBe(`${CALCS}/wc-1`);
+  });
+
+  it('stays and shows why when the save is refused, and asks on the next leave', async () => {
+    showEditor();
+    await type('Current assets', '500,000');
+    const finishSave = holdSaves();
+    await press('Save');
+    followLink('Back to Financials');
+    fakeServer.refusal = 'This calc is locked.';
+
+    await finishSave();
+
+    expect(dialogText()).toBeNull();
+    expect(pageText()).toContain('This calc is locked.');
+    expect(fakeServer.pathname).toBe(`${CALCS}/wc-1`);
+
+    followLink('Back to Financials');
+    expect(dialogText()).toContain('Discard unsaved changes?');
   });
 });
 

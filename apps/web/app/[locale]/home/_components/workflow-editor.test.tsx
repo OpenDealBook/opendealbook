@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { type ComponentProps, act } from 'react';
 
+import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import {
@@ -11,6 +12,7 @@ import {
   alerts,
   buttonNames,
   clearScreen,
+  dialogText,
   fakeActions,
   fakeServer,
   linkTo,
@@ -365,6 +367,119 @@ it('asks before leaving with unsaved edits', async () => {
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
     'Leave without saving?',
   );
+});
+
+it('drops unsaved edits when the same page switches to another version', async () => {
+  const container = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(container);
+  await act(async () => root.render(<WorkflowEditor {...props} />));
+  await press('Edit a node');
+
+  await act(async () =>
+    root.render(<WorkflowEditor {...props} viewing={'v1'} />),
+  );
+
+  expect(container.textContent).not.toContain('Unsaved edits');
+  act(() => root.unmount());
+  container.remove();
+});
+
+function gate<Value>() {
+  let open!: (value: Value) => void;
+  const opened = new Promise<Value>((resolve) => {
+    open = resolve;
+  });
+  return { opened, open };
+}
+
+function clickLink(href: string) {
+  act(() =>
+    document.querySelector<HTMLAnchorElement>(`a[href="${href}"]`)!.click(),
+  );
+}
+
+it('waits for a save in flight before switching version, then switches', async () => {
+  const saved = gate<{ ok: true; value: { savedAt: string } }>();
+  await open({ saveDraft: () => saved.opened });
+  await press('Edit a node');
+  await press('Save draft');
+
+  clickLink(`${PATH}/edit?version=v1`);
+
+  expect(dialogText()).toContain('Saving before you leave...');
+  expect(fakeServer.pathname).not.toBe(`${PATH}/edit?version=v1`);
+
+  await act(async () =>
+    saved.open({ ok: true, value: { savedAt: '2026-10-26T12:00:00Z' } }),
+  );
+  await settle();
+
+  expect(fakeServer.pathname).toBe(`${PATH}/edit?version=v1`);
+});
+
+it('stays on the draft and shows why when the save a switch waits on is refused', async () => {
+  const saved = gate<{ ok: false; refusal: string }>();
+  await open({ saveDraft: () => saved.opened });
+  await press('Edit a node');
+  await press('Save draft');
+  clickLink(`${PATH}/edit?version=v1`);
+
+  await act(async () =>
+    saved.open({ ok: false, refusal: 'You cannot edit this workflow.' }),
+  );
+  await settle();
+
+  expect(dialogText()).toBeNull();
+  expect(pageText()).toContain('You cannot edit this workflow.');
+  expect(pageText()).toContain('Unsaved edits');
+  expect(fakeServer.pathname).not.toBe(`${PATH}/edit?version=v1`);
+});
+
+it('stays and shows the refusal when the publish a switch waits on is refused', async () => {
+  const published = gate<{ ok: false; refusal: string }>();
+  await open({ publishDraft: () => published.opened });
+  await press('Publish');
+
+  clickLink(`${PATH}/edit?version=v1`);
+  expect(dialogText()).toContain('Saving before you leave...');
+
+  await act(async () =>
+    published.open({ ok: false, refusal: 'Connect an AI provider first.' }),
+  );
+  await settle();
+
+  expect(dialogText()).toBeNull();
+  expect(pageText()).toContain('Connect an AI provider first.');
+  expect(fakeServer.pathname).not.toBe(`${PATH}/edit?version=v1`);
+});
+
+it('drops unsaved edits when Discard leads to the version already shown', async () => {
+  await open();
+  await press('Edit a node');
+
+  clickLink(`${PATH}/edit`);
+  await press('Discard changes');
+
+  expect(dialogText()).toBeNull();
+  expect(pageText()).not.toContain('Unsaved edits');
+});
+
+it('drops unsaved edits when Discard follows a Back to the same version', async () => {
+  await open();
+  await press('Edit a node');
+
+  await act(async () => {
+    const landed = new Promise((resolve) =>
+      window.addEventListener('popstate', resolve, { once: true }),
+    );
+    window.history.back();
+    await landed;
+  });
+  await press('Discard changes');
+  await settle();
+
+  expect(dialogText()).toBeNull();
+  expect(pageText()).not.toContain('Unsaved edits');
 });
 
 function buttonOf(name: string): HTMLButtonElement {

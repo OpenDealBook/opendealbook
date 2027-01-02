@@ -288,7 +288,11 @@ export function CalcDealEditor(props: {
 
   return (
     <div className={'flex flex-col gap-6'}>
-      <UnsavedChangesGuard dirty={draft !== (savedDraft ?? pristine)} />
+      <UnsavedChangesGuard
+        dirty={draft !== (savedDraft ?? pristine)}
+        pending={pending}
+        refused={refusal !== null}
+      />
       <Section title={'Profit and loss'}>
         <CitedField
           sources={props.sources}

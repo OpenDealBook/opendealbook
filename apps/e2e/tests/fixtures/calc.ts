@@ -73,3 +73,19 @@ export async function calcRowAction(page: Page, row: Locator, action: string) {
   await row.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: action }).click();
 }
+
+export async function traverse(page: Page, ...stepsFromCurrent: number[]) {
+  const cdp = await page.context().newCDPSession(page);
+  const { currentIndex, entries } = await cdp.send('Page.getNavigationHistory');
+  await Promise.all(
+    stepsFromCurrent.map((steps) => {
+      const entry = entries[currentIndex + steps];
+      expect(
+        entry,
+        `a history entry ${steps} from the current one`,
+      ).toBeDefined();
+      return cdp.send('Page.navigateToHistoryEntry', { entryId: entry!.id });
+    }),
+  );
+  await cdp.detach();
+}

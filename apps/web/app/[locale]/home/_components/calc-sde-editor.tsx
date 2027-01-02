@@ -108,7 +108,11 @@ export function CalcSdeEditor(props: {
 
   return (
     <div className={'flex flex-col gap-4'}>
-      <UnsavedChangesGuard dirty={periods !== (savedPeriods ?? pristine)} />
+      <UnsavedChangesGuard
+        dirty={periods !== (savedPeriods ?? pristine)}
+        pending={pending}
+        refused={refusal !== null}
+      />
       <div
         className={
           'max-h-[calc(100dvh-13rem)] overflow-auto [&>[data-slot=table-container]]:overflow-visible'

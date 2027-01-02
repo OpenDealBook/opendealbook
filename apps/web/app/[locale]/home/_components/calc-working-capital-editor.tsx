@@ -59,7 +59,11 @@ export function CalcWorkingCapitalEditor(props: {
 
   return (
     <div className={'flex flex-col gap-4'}>
-      <UnsavedChangesGuard dirty={draft !== (savedDraft ?? pristine)} />
+      <UnsavedChangesGuard
+        dirty={draft !== (savedDraft ?? pristine)}
+        pending={pending}
+        refused={refusal !== null}
+      />
       <div className={'grid grid-cols-2 gap-4 sm:grid-cols-3'}>
         <CitedField
           sources={props.sources}

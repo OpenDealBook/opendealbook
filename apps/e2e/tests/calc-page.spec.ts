@@ -6,16 +6,13 @@ import {
   newCredentials,
   test,
 } from './fixtures';
+import { saveCalc, traverse } from './fixtures/calc';
 import { createDeal } from './fixtures/deal';
 
 const CALC_URL = /\/financials\/calcs\/([0-9a-f-]{36})$/;
 
-async function dirty(page: Page) {
-  await expect
-    .poll(() =>
-      page.evaluate(() => window.history.state?.unsavedGuard === true),
-    )
-    .toBe(true);
+async function savedLabelGone(page: Page) {
+  await expect(page.getByText('Saved', { exact: true })).toHaveCount(0);
 }
 
 async function newSde(page: Page, financials: string, sales: string) {
@@ -62,7 +59,7 @@ test('the calc page saves in place, guards unsaved edits, opens in a window and 
   await page
     .getByRole('textbox', { name: 'Sales, period 1' })
     .pressSequentially('5');
-  await dirty(page);
+  await savedLabelGone(page);
   const home = page.getByRole('main').getByRole('link').first();
   await home.click();
   const guard = page.getByRole('dialog', { name: 'Discard unsaved changes?' });
@@ -76,10 +73,9 @@ test('the calc page saves in place, guards unsaved edits, opens in a window and 
   await (await newTab).close();
   await expect(guard).toBeHidden();
 
-  await page.goBack();
+  await traverse(page, -1);
   await expect(guard).toBeVisible();
   await guard.getByRole('button', { name: 'Keep editing' }).click();
-  await page.goForward();
   await expect(page).toHaveURL(CALC_URL);
 
   const beforeUnload = new Promise<string>((resolve) =>
@@ -94,7 +90,7 @@ test('the calc page saves in place, guards unsaved edits, opens in a window and 
   await page
     .getByRole('textbox', { name: 'Sales, period 1' })
     .pressSequentially('5');
-  await dirty(page);
+  await savedLabelGone(page);
   await home.click();
   await guard.getByRole('button', { name: 'Discard changes' }).click();
   await expect(page).toHaveURL(new RegExp(`/home/${teamSlug}/deals$`));
@@ -210,7 +206,7 @@ test('the unsaved-edit guard also holds a sidebar link', async ({
 
   const sales = page.getByRole('textbox', { name: 'Sales, period 1' });
   await sales.pressSequentially('5');
-  await dirty(page);
+  await savedLabelGone(page);
   const focused = await sales.evaluate(
     (element) => element === document.activeElement,
   );
@@ -237,4 +233,273 @@ test('the unsaved-edit guard also holds a sidebar link', async ({
     page.getByRole('dialog', { name: 'Discard unsaved changes?' }),
   ).toBeVisible();
   expect(page.url()).toBe(before);
+});
+
+// The open leave dialog hides the page behind it from the accessibility tree.
+const salesField = (page: Page) =>
+  page.getByRole('textbox', { name: 'Sales, period 1', includeHidden: true });
+const guardDialog = (page: Page) =>
+  page.getByRole('dialog', { name: 'Discard unsaved changes?' });
+
+async function openSecondCalc(
+  page: Page,
+  auth: { signUp: (page: Page) => Promise<unknown> },
+) {
+  await auth.signUp(page);
+  const teamSlug = await completeTeamOnboarding(
+    page,
+    `History Team ${Date.now()}`,
+  );
+  const { dealPath } = await createDeal(
+    page,
+    teamSlug,
+    `History Deal ${Date.now()}`,
+  );
+  const financials = `${dealPath}/financials`;
+  const firstCalcId = await newSde(page, financials, '1000000');
+  await page.getByRole('link', { name: 'Back to Financials' }).click();
+  await page.getByRole('button', { name: 'New SDE' }).click();
+  await page.waitForURL(
+    (url) => CALC_URL.test(url.pathname) && !url.pathname.endsWith(firstCalcId),
+  );
+  await salesField(page).fill('2000000');
+  await saveCalc(page);
+  return { financials, firstCalcId };
+}
+
+interface ReactRoot {
+  stateNode: { current: { memoizedState: { isDehydrated: boolean } } };
+}
+
+// Next rewrites the current history entry to the page's URL when it hydrates,
+// undoing a Back taken before then.
+async function hydrated(page: Page) {
+  await page.waitForFunction(() => {
+    const key = Object.keys(document).find((name) =>
+      name.startsWith('__reactContainer$'),
+    );
+    const root = key
+      ? (document as unknown as Record<string, ReactRoot>)[key]
+      : undefined;
+    return root?.stateNode.current.memoizedState.isDehydrated === false;
+  });
+}
+
+test('one Back leaves the calc after three saves, and after a save and a reload', async ({
+  page,
+  auth,
+}) => {
+  test.setTimeout(120 * 1000);
+
+  const { financials } = await openSecondCalc(page, auth);
+  for (const digit of ['1', '2', '3']) {
+    await salesField(page).pressSequentially(digit);
+    await saveCalc(page);
+  }
+  await traverse(page, -1);
+  await expect(page).toHaveURL(new RegExp(`${financials}$`));
+
+  await traverse(page, 1);
+  await expect(page).toHaveURL(CALC_URL);
+  await salesField(page).pressSequentially('4');
+  await saveCalc(page);
+  await page.reload();
+  await hydrated(page);
+  await traverse(page, -1);
+  await expect(page).toHaveURL(new RegExp(`${financials}$`));
+});
+
+test('a fast double Back keeps the draft, and Discard goes to the last page asked for', async ({
+  page,
+  auth,
+}) => {
+  test.setTimeout(120 * 1000);
+
+  const { firstCalcId } = await openSecondCalc(page, auth);
+  const calc = page.url();
+  await salesField(page).pressSequentially('5');
+  await savedLabelGone(page);
+  const draft = await salesField(page).inputValue();
+
+  await traverse(page, -1, -2);
+
+  await expect(guardDialog(page)).toBeVisible();
+  await expect(page).toHaveURL(calc);
+  await expect(salesField(page)).toHaveValue(draft);
+  await guardDialog(page)
+    .getByRole('button', { name: 'Discard changes' })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`${firstCalcId}$`));
+});
+
+test('Forward from a calc edited after coming back asks first, and Discard goes forward', async ({
+  page,
+  auth,
+}) => {
+  test.setTimeout(120 * 1000);
+
+  await openSecondCalc(page, auth);
+  const calc = page.url();
+  await page.getByRole('main').getByRole('link').first().click();
+  await expect(page).not.toHaveURL(calc);
+  const forward = page.url();
+  expect(forward).not.toMatch(/\/financials$/);
+  await traverse(page, -1);
+  await expect(page).toHaveURL(calc);
+  await salesField(page).pressSequentially('5');
+  await savedLabelGone(page);
+  const draft = await salesField(page).inputValue();
+
+  await traverse(page, 1);
+
+  await expect(guardDialog(page)).toBeVisible();
+  await expect(page).toHaveURL(calc);
+  await expect(salesField(page)).toHaveValue(draft);
+  await guardDialog(page)
+    .getByRole('button', { name: 'Discard changes' })
+    .click();
+  await expect(page).toHaveURL(forward);
+});
+
+const savingNotice = (page: Page) =>
+  page.getByRole('dialog', { name: 'Saving before you leave...' });
+
+async function saveSlowly(page: Page) {
+  await page.route('**/*', async (route) => {
+    if (route.request().headers()['next-action']) {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+    await route.fallback();
+  });
+  await salesField(page).pressSequentially('5');
+  await savedLabelGone(page);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+}
+
+test('Back during a save waits for it, then goes back', async ({
+  page,
+  auth,
+}) => {
+  test.setTimeout(120 * 1000);
+
+  const { financials } = await openSecondCalc(page, auth);
+  await saveSlowly(page);
+
+  await traverse(page, -1);
+
+  await expect(savingNotice(page)).toBeVisible();
+  await expect(guardDialog(page)).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`${financials}$`));
+});
+
+test('a second Back while a save is waiting wins', async ({ page, auth }) => {
+  test.setTimeout(120 * 1000);
+
+  const { firstCalcId } = await openSecondCalc(page, auth);
+  await saveSlowly(page);
+
+  await traverse(page, -1);
+  await expect(savingNotice(page)).toBeVisible();
+  await traverse(page, -2);
+
+  await expect(page).toHaveURL(new RegExp(`${firstCalcId}$`));
+});
+
+test('Stay here keeps the calc open after the save finishes', async ({
+  page,
+  auth,
+}) => {
+  test.setTimeout(120 * 1000);
+
+  await openSecondCalc(page, auth);
+  const calc = page.url();
+  await saveSlowly(page);
+
+  await traverse(page, -1);
+  await savingNotice(page).getByRole('button', { name: 'Stay here' }).click();
+
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await expect(savingNotice(page)).toHaveCount(0);
+  await expect(guardDialog(page)).toHaveCount(0);
+  await expect(page).toHaveURL(calc);
+});
+
+test('without the Navigation API, Back with unsaved edits still asks', async ({
+  page,
+  auth,
+}) => {
+  test.setTimeout(120 * 1000);
+
+  await openSecondCalc(page, auth);
+  const calc = page.url();
+  await page.addInitScript(() =>
+    Object.defineProperty(window, 'navigation', { value: undefined }),
+  );
+  await page.goto(calc);
+  await salesField(page).pressSequentially('5');
+  await savedLabelGone(page);
+  const draft = await salesField(page).inputValue();
+
+  await traverse(page, -1);
+
+  await expect(guardDialog(page)).toBeVisible();
+  await expect(salesField(page)).toHaveValue(draft);
+});
+
+test('Discard on a link closes the leave dialog while the next page loads', async ({
+  page,
+  auth,
+}) => {
+  test.setTimeout(120 * 1000);
+
+  const { financials } = await openSecondCalc(page, auth);
+  await salesField(page).pressSequentially('5');
+  await savedLabelGone(page);
+  await page.route('**/*', async (route) => {
+    if (route.request().headers()['rsc']) {
+      await new Promise((resolve) => setTimeout(resolve, 15000));
+    }
+    await route.fallback();
+  });
+
+  await page.getByRole('link', { name: 'Back to Financials' }).click();
+  await guardDialog(page)
+    .getByRole('button', { name: 'Discard changes' })
+    .click();
+
+  await expect(guardDialog(page)).toBeHidden({ timeout: 5000 });
+  await expect(page).toHaveURL(new RegExp(`${financials}$`), {
+    timeout: 30000,
+  });
+});
+
+test('Discard on a Back that stays on the calc keeps the edits, and the next Back asks', async ({
+  page,
+  auth,
+}) => {
+  test.setTimeout(120 * 1000);
+
+  await openSecondCalc(page, auth);
+  const calc = page.url();
+  await page.goto(calc);
+  await hydrated(page);
+  await page
+    .getByRole('link', { name: 'Skip to content' })
+    .dispatchEvent('click');
+  await expect(page).toHaveURL(`${calc}#main-content`);
+  await salesField(page).pressSequentially('5');
+  await savedLabelGone(page);
+  const draft = await salesField(page).inputValue();
+
+  await traverse(page, -1);
+  await guardDialog(page)
+    .getByRole('button', { name: 'Discard changes' })
+    .click();
+  await expect(page).toHaveURL(calc);
+  await expect(salesField(page)).toHaveValue(draft);
+
+  await traverse(page, -1);
+
+  await expect(guardDialog(page)).toBeVisible();
+  await expect(page).toHaveURL(calc);
 });

@@ -641,10 +641,15 @@ export function TextField(props: {
   );
 }
 
-type Leaving =
+type Destination =
   | { kind: 'link'; anchor: HTMLAnchorElement }
-  | { kind: 'back' }
-  | { kind: 'discarded' };
+  | { kind: 'traverse'; key: string };
+
+type Leaving = Destination | { kind: 'leftGuardEntry' } | { kind: 'discarded' };
+
+// instrumentation-client.ts re-dispatches every popstate under this name before
+// Next's router listens, so the guard can hide an uncancelable traversal from it.
+const POPSTATE_BEFORE_ROUTER = 'popstatebeforerouter';
 
 function onGuardEntry(): boolean {
   return window.history.state?.unsavedGuard === true;
@@ -658,24 +663,102 @@ function pushGuardEntry() {
   );
 }
 
+function onThisPage(url: URL) {
+  return (
+    url.pathname + url.search ===
+    window.location.pathname + window.location.search
+  );
+}
+
+function goTo(
+  destination: Destination,
+  router: { push: (href: string) => void },
+  stayed: () => void,
+) {
+  if (destination.kind === 'traverse') {
+    const entry = navigation
+      .entries()
+      .find((candidate) => candidate.key === destination.key)!;
+    const traversal = navigation.traverseTo(destination.key);
+    if (onThisPage(new URL(entry.url!))) {
+      void traversal.finished!.then(stayed);
+    }
+    return;
+  }
+  const anchor = destination.anchor;
+  if (anchor.origin !== window.location.origin) {
+    window.open(anchor.href, '_self');
+    return;
+  }
+  const staying = onThisPage(new URL(anchor.href));
+  function follow() {
+    router.push(anchor.pathname + anchor.search + anchor.hash);
+    if (staying) {
+      stayed();
+    }
+  }
+  if (!onGuardEntry()) {
+    follow();
+    return;
+  }
+  window.addEventListener('popstate', follow, { once: true });
+  window.history.back();
+}
+
 export function UnsavedChangesGuard({
   title = 'Discard unsaved changes?',
   description = 'Your edits to this calc have not been saved.',
+  refused,
   ...props
 }: {
   dirty: boolean;
+  pending: boolean;
+  refused: boolean;
+  onDiscard?: () => void;
   title?: string;
   description?: string;
 }) {
   const router = useRouter();
   const [leaving, setLeaving] = useState<Leaving | null>(null);
-  const holding =
-    props.dirty && leaving?.kind !== 'back' && leaving?.kind !== 'discarded';
+  const [waiting, setWaiting] = useState<Destination | null>(null);
+  const [departing, setDeparting] = useState<Destination | null>(null);
+  const [wasPending, setWasPending] = useState(props.pending);
+  if (wasPending !== props.pending) {
+    setWasPending(props.pending);
+    if (!props.pending && waiting !== null && !refused) {
+      if (props.dirty) {
+        setLeaving(waiting);
+      } else {
+        setDeparting(waiting);
+      }
+    }
+    if (!props.pending) {
+      setWaiting(null);
+    }
+  }
+  const released =
+    leaving?.kind === 'leftGuardEntry' ||
+    leaving?.kind === 'discarded' ||
+    departing !== null;
+  const unsaved = props.dirty && !released;
+  const holding = (props.dirty || props.pending) && !released;
+  const unsavedRef = useRef(unsaved);
   const holdingRef = useRef(holding);
+  const pendingRef = useRef(props.pending);
 
   useLayoutEffect(() => {
+    unsavedRef.current = unsaved;
     holdingRef.current = holding;
-  }, [holding]);
+    pendingRef.current = props.pending;
+  }, [unsaved, holding, props.pending]);
+
+  function ask(destination: Destination) {
+    if (pendingRef.current) {
+      setWaiting(destination);
+    } else {
+      setLeaving(destination);
+    }
+  }
 
   useEffect(() => {
     function holdLink(event: MouseEvent) {
@@ -691,7 +774,7 @@ export function UnsavedChangesGuard({
       }
       event.preventDefault();
       event.stopPropagation();
-      setLeaving({ kind: 'link', anchor });
+      ask({ kind: 'link', anchor });
     }
 
     document.addEventListener('click', holdLink, true);
@@ -700,36 +783,34 @@ export function UnsavedChangesGuard({
   }, []);
 
   function keepEditing() {
-    if (leaving?.kind === 'back') {
+    if (leaving?.kind === 'leftGuardEntry') {
       pushGuardEntry();
     }
     setLeaving(null);
   }
 
+  function release() {
+    holdingRef.current = false;
+    setLeaving({ kind: 'discarded' });
+  }
+
   function discard(target: Leaving) {
-    if (target.kind === 'discarded') {
-      return;
-    }
-    if (target.kind === 'back') {
+    props.onDiscard?.();
+    if (target.kind === 'leftGuardEntry') {
       window.history.back();
       return;
     }
-    const anchor = target.anchor;
-    if (anchor.origin !== window.location.origin) {
-      window.open(anchor.href, '_self');
-      return;
+    if (target.kind !== 'discarded') {
+      release();
+      goTo(target, router, () => setLeaving(null));
     }
-    const href = anchor.pathname + anchor.search + anchor.hash;
-    if (!onGuardEntry()) {
-      router.push(href);
-      return;
-    }
-    setLeaving({ kind: 'discarded' });
-    window.addEventListener('popstate', () => router.push(href), {
-      once: true,
-    });
-    window.history.back();
   }
+
+  useEffect(() => {
+    if (departing !== null) {
+      goTo(departing, router, () => setDeparting(null));
+    }
+  }, [departing, router]);
 
   useEffect(() => {
     if (!props.dirty && onGuardEntry()) {
@@ -738,54 +819,120 @@ export function UnsavedChangesGuard({
   }, [props.dirty]);
 
   useEffect(() => {
-    if (!holding) {
+    if (!unsaved) {
       return;
     }
 
-    if (!onGuardEntry()) {
-      pushGuardEntry();
-    }
-
     function holdUnload(event: BeforeUnloadEvent) {
-      event.preventDefault();
+      if (unsavedRef.current) {
+        event.preventDefault();
+      }
     }
 
-    function holdBack() {
-      setLeaving({ kind: 'back' });
+    function noteLeftGuardEntry() {
+      setLeaving({ kind: 'leftGuardEntry' });
     }
 
     window.addEventListener('beforeunload', holdUnload);
-    window.addEventListener('popstate', holdBack);
+    const historyEntryGuard = typeof navigation === 'undefined';
+    if (historyEntryGuard) {
+      if (!onGuardEntry()) {
+        pushGuardEntry();
+      }
+      window.addEventListener('popstate', noteLeftGuardEntry);
+    }
 
     return () => {
       window.removeEventListener('beforeunload', holdUnload);
-      window.removeEventListener('popstate', holdBack);
+      window.removeEventListener('popstate', noteLeftGuardEntry);
+    };
+  }, [unsaved]);
+
+  useEffect(() => {
+    if (!holding || typeof navigation === 'undefined') {
+      return;
+    }
+
+    const guardedKey = navigation.currentEntry!.key;
+
+    function holdTraverse(event: NavigateEvent) {
+      if (
+        !holdingRef.current ||
+        event.navigationType !== 'traverse' ||
+        event.destination.key === guardedKey
+      ) {
+        return;
+      }
+      event.preventDefault();
+      ask({ kind: 'traverse', key: event.destination.key });
+    }
+
+    function hideTraversalFromRouter(event: Event) {
+      (event as CustomEvent<PopStateEvent>).detail.stopImmediatePropagation();
+      const key = navigation.currentEntry!.key;
+      if (key === guardedKey) {
+        return;
+      }
+      ask({ kind: 'traverse', key });
+      navigation.traverseTo(guardedKey);
+    }
+
+    navigation.addEventListener('navigate', holdTraverse);
+    window.addEventListener(POPSTATE_BEFORE_ROUTER, hideTraversalFromRouter);
+
+    return () => {
+      navigation.removeEventListener('navigate', holdTraverse);
+      window.removeEventListener(
+        POPSTATE_BEFORE_ROUTER,
+        hideTraversalFromRouter,
+      );
     };
   }, [holding]);
 
   return (
-    <Dialog
-      open={leaving !== null}
-      onOpenChange={(open) => {
-        if (!open) {
-          keepEditing();
-        }
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button variant={'outline'} onClick={keepEditing}>
-            Keep editing
-          </Button>
-          <Button variant={'destructive'} onClick={() => discard(leaving!)}>
-            Discard changes
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <>
+      <Dialog
+        open={leaving !== null && leaving.kind !== 'discarded'}
+        onOpenChange={(open) => {
+          if (!open) {
+            keepEditing();
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{title}</DialogTitle>
+            <DialogDescription>{description}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant={'outline'} onClick={keepEditing}>
+              Keep editing
+            </Button>
+            <Button variant={'destructive'} onClick={() => discard(leaving!)}>
+              Discard changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={waiting !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setWaiting(null);
+          }
+        }}
+      >
+        <DialogContent aria-describedby={undefined}>
+          <DialogHeader>
+            <DialogTitle>Saving before you leave...</DialogTitle>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant={'outline'} onClick={() => setWaiting(null)}>
+              Stay here
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

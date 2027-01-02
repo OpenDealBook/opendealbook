@@ -63,7 +63,7 @@ function errorsByNode(errors: NodeError[]) {
   return [...groups].filter(([, group]) => group.messages.length > 0);
 }
 
-export function WorkflowEditor(props: {
+type WorkflowEditorProps = {
   workflowId: string;
   workflowName: string;
   workflowPath: string;
@@ -76,7 +76,21 @@ export function WorkflowEditor(props: {
   saveDraft: (input: WorkflowInput & Draft) => Promise<ActionResult<unknown>>;
   publishDraft: (input: WorkflowInput) => Promise<ActionResult<unknown>>;
   retryScheduleSync: (input: WorkflowInput) => Promise<ActionResult<unknown>>;
-}) {
+};
+
+export function WorkflowEditor(props: WorkflowEditorProps) {
+  const [discards, setDiscards] = useState(0);
+
+  return (
+    <VersionEditor
+      key={`${props.viewing ?? 'draft'} ${discards}`}
+      {...props}
+      onDiscard={() => setDiscards((count) => count + 1)}
+    />
+  );
+}
+
+function VersionEditor(props: WorkflowEditorProps & { onDiscard: () => void }) {
   const router = useRouter();
   const wide = useTabletOrWider();
   const canvas = useRef<EditorCanvasHandle | null>(null);
@@ -269,7 +283,6 @@ export function WorkflowEditor(props: {
 
       <div className={'min-h-0 flex-1'}>
         <WorkflowEditorCanvas
-          key={props.viewing ?? 'draft'}
           version={props.version}
           palette={props.palette}
           readOnly={!editable}
@@ -284,6 +297,9 @@ export function WorkflowEditor(props: {
 
       <UnsavedChangesGuard
         dirty={dirty}
+        pending={pending}
+        refused={refusal !== null}
+        onDiscard={props.onDiscard}
         title={'Leave without saving?'}
         description={'Your edits to this workflow have not been saved.'}
       />
